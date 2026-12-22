@@ -146,11 +146,12 @@ export function checkPlan(plan: Plan, ctx: RuleContext): string[] {
   }
 
   // Swim paces must come from the CSS-based zones: not faster than the sprint zone starts
-  // (about 107% of CSS speed) and not slower than recovery pace (about 80%).
+  // (about 107% of CSS speed). The recovery zone is open ("slower than 2:18"), so slow warm-up
+  // and cool-down paces are fine up to about 60% of CSS speed (a CSS of 2:00 allows 3:20).
   const css = ctx.swimCssSecs;
   if (css && (plan.sport === "swim" || plan.sport === "brick")) {
     const fastest = css / 1.12;
-    const slowest = css / 0.78;
+    const slowest = css / 0.6;
     for (const st of plan.steps) {
       const t = st.target_spec;
       if (t?.kind !== "pace" || t.low === null || t.high === null) continue;

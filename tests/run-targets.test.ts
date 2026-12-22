@@ -138,7 +138,8 @@ describe("swim pace sanity check", () => {
     expect(checkPlan(swim(128, 138), ctx)).toEqual([]); // endurance
     expect(checkPlan(swim(118, 123), ctx)).toEqual([]); // threshold
     expect(checkPlan(swim(100, 105), ctx).join(" ")).toContain("outside what fits the athlete's CSS of 2:00/100m"); // far too fast
-    expect(checkPlan(swim(160, 175), ctx).join(" ")).toContain("outside what fits"); // far too slow
+    expect(checkPlan(swim(138, 180), ctx)).toEqual([]); // a slow, open-ended recovery range is fine
+    expect(checkPlan(swim(230, 260), ctx).join(" ")).toContain("outside what fits"); // far too slow
   });
   it("does not check when there is no CSS", () => {
     expect(checkPlan(swim(60, 70), { ...ctx, swimCssSecs: null })).toEqual([]);
