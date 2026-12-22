@@ -157,7 +157,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ date, feedback }),
     }),
-  sendWorkout: (date: string, session: 1 | 2 = 1) => call(DayOnly, "/api/send-workout", { method: "POST", body: JSON.stringify({ date, session }) }),
+  sendWorkout: (date: string, session = 1) => call(DayOnly, "/api/send-workout", { method: "POST", body: JSON.stringify({ date, session }) }),
   match: () => call(z.object({ checked: z.number(), matched: z.number() }), "/api/match", { method: "POST" }),
   history: () => call(z.object({ days: z.array(DayRecord) }), "/api/history"),
   settings: () => call(Settings, "/api/settings"),

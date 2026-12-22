@@ -2,6 +2,7 @@
 // second plan also fails, the user sees the error instead of a plan.
 import type { CheckIn, Location, Plan } from "../../shared/schemas";
 import { addDays } from "./dates";
+import { RESERVE_LOAD, RESERVE_MINUTES, estimateLoad, type Intensity, type LoadBudget } from "./load";
 
 const NEEDS: Record<Plan["sport"], Location[][]> = {
   // each inner array is "one of"; all inner arrays must be satisfied
@@ -22,8 +23,14 @@ export interface RuleContext {
   // From Settings > Preferences (optional so older callers and tests still work)
   // The athlete's measured CSS in seconds per 100 m, when there is one
   swimCssSecs?: number | null;
-  // Set when this is the second session of a double day: what the first one was.
-  firstToday?: { sport: string; intensity: string } | null;
+  // Set when the athlete ticked several sports: this is one session of the day. See load.ts.
+  day?: {
+    earlier: { sport: string; intensity: Intensity; minutes: number }[]; // sessions already written today
+    remainingAfter: number; // sessions still to write after this one
+    mustBeSport: Plan["sport"] | null; // the sport this session is for
+    allowTwoHard: boolean;
+    budget: LoadBudget;
+  };
   prefs?: {
     strength: boolean;
     maxSessions: { swim: number | null; bike: number | null; run: number | null };
@@ -53,8 +60,16 @@ export function checkPlan(plan: Plan, ctx: RuleContext): string[] {
     }
   }
 
-  if (plan.total_minutes > checkin.minutes) {
-    v.push(`total_minutes is ${plan.total_minutes} but only ${checkin.minutes} minutes are available.`);
+  const day = ctx.day;
+  const earlierMinutes = day ? day.earlier.reduce((a, e) => a + e.minutes, 0) : 0;
+  const reserve = day ? RESERVE_MINUTES * day.remainingAfter : 0;
+  const minutesLeft = checkin.minutes - earlierMinutes - reserve;
+  if (plan.total_minutes > minutesLeft) {
+    v.push(
+      day && (day.earlier.length > 0 || day.remainingAfter > 0)
+        ? `This session may use at most ${Math.max(0, minutesLeft)} minutes: ${checkin.minutes} are available today, ${earlierMinutes} are used by earlier sessions and ${reserve} are kept for the sessions still to write.`
+        : `total_minutes is ${plan.total_minutes} but only ${checkin.minutes} minutes are available.`,
+    );
   }
   if (plan.total_minutes < 0) v.push("total_minutes cannot be negative.");
 
@@ -136,12 +151,34 @@ export function checkPlan(plan: Plan, ctx: RuleContext): string[] {
     }
   }
 
-  // Double day: the second session is never hard, and easy if the first one was not.
-  if (ctx.firstToday) {
-    const first = ctx.firstToday.intensity;
-    if (plan.intensity === "hard") v.push("This is the second session of a double day, so it must not be hard.");
-    else if ((first === "hard" || first === "moderate") && plan.intensity === "moderate") {
-      v.push("The first session today was " + first + ", so the second session must be easy or recovery.");
+  // A day with several sports: one session per ticked sport, balanced, inside the load caps.
+  if (day) {
+    if (day.mustBeSport) {
+      const ok = plan.sport === day.mustBeSport || (day.mustBeSport === "strength" && plan.sport === "mobility");
+      if (!ok) v.push(`This session must be ${day.mustBeSport} (the athlete ticked it), not ${plan.sport}.`);
+    }
+    const above = (i: Intensity) => i === "moderate" || i === "hard";
+    const aboveBefore = day.earlier.filter((e) => above(e.intensity)).length;
+    const hardBefore = day.earlier.filter((e) => e.intensity === "hard").length;
+    if (!day.allowTwoHard && above(plan.intensity) && aboveBefore > 0) {
+      v.push("Only one session of the day may be moderate or hard, because the athlete did not ask for a double hard day. Make this one easy or recovery.");
+    }
+    if (day.allowTwoHard && plan.intensity === "hard" && hardBefore >= 2) v.push("No more than two hard sessions in one day.");
+
+    const used = day.earlier.reduce((a, e) => a + estimateLoad(e.minutes, e.intensity), 0);
+    const load = estimateLoad(plan.total_minutes, plan.intensity);
+    const b = day.budget;
+    if (b.dayCap !== null) {
+      const room = b.dayCap - used - RESERVE_LOAD * day.remainingAfter;
+      if (load > room) {
+        v.push(
+          `Estimated load ${load} (minutes / 60 x IF squared x 100) is more than the ${Math.max(0, room)} left of today's cap of ${b.dayCap}` +
+            ` (${day.earlier.length > 0 ? `${used} used by earlier sessions, ` : ""}cap = ${b.tired ? "0.8 x " : ""}${(b.dayCap / (b.ctl ?? 1)).toFixed(1)} x the athlete's fitness of ${Math.round(b.ctl ?? 0)}). Make this session shorter or easier.`,
+        );
+      }
+    }
+    if (b.weekCap !== null && b.weekSoFar + used + load > b.weekCap) {
+      v.push(`The week would reach a load of ${b.weekSoFar + used + load}, above the weekly cap of ${b.weekCap} (1.4 x a typical week for this athlete). Make this session shorter or easier.`);
     }
   }
 

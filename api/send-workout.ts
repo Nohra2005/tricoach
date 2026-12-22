@@ -13,21 +13,25 @@ import { isDemo } from "./lib/auth";
 import { getDay, now, putDay } from "./lib/store";
 import { parsedSummary, toWorkoutText, watchType, whyNotSendable, type TextVariant } from "./lib/workout-text";
 
-// session 2 is the second session of a double day
-const Body = z.object({ date: DateStr, session: z.union([z.literal(1), z.literal(2)]).optional() });
+// session is 1 for the first session of the day, 2 for the second, and so on
+const Body = z.object({ date: DateStr, session: z.number().int().min(1).max(4).optional() });
 
 export default handle(async (req) => {
   requireUser(req);
   const { date, session } = Body.parse(await readJson(req));
   const which = session ?? 1;
   const day = await getDay(date);
-  const plan = which === 2 ? day?.plan2 : day?.plan;
+  const plan = which === 1 ? day?.plan : day?.plans_extra?.[which - 2];
   if (!day || !plan) throw new HttpError(409, "There is no session for this date");
-  // Where this session is done: the check-in's places for session 1, the second block for session 2.
-  const locations = which === 2 ? (day.checkin?.second?.locations ?? []) : (day.checkin?.locations ?? []);
+  const locations = day.checkin?.locations ?? [];
   const setWatch = (w: NonNullable<typeof day.watch>) => {
-    if (which === 2) day.watch2 = w;
-    else day.watch = w;
+    if (which === 1) day.watch = w;
+    else {
+      const list = [...(day.watches_extra ?? [])];
+      while (list.length < (day.plans_extra?.length ?? 0)) list.push(null);
+      list[which - 2] = w;
+      day.watches_extra = list;
+    }
   };
 
   const reason = whyNotSendable(plan);
@@ -65,7 +69,7 @@ export default handle(async (req) => {
   const send = (variant: TextVariant) => {
     const text = toWorkoutText(plan, variant, hr);
     return upsertWorkout({
-      uid: `tricoach-${date}${which === 2 ? "-2" : ""}`, // same uid: sending again replaces the calendar entry
+      uid: `tricoach-${date}${which > 1 ? `-${which}` : ""}`, // same uid: sending again replaces the calendar entry
       date,
       type,
       name: plan.title,

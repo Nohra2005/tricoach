@@ -225,7 +225,7 @@ export function Today() {
     }
   }
 
-  async function sendToWatch(session: 1 | 2 = 1) {
+  async function sendToWatch(session = 1) {
     setSending(true);
     setError(null);
     try {
@@ -319,7 +319,9 @@ export function Today() {
                 ) : day.plan && !editCheckin ? (
                   <>
                     <SessionPanel day={day} metrics={m} offline={!!offlineSince} sending={sending} onSend={() => sendToWatch(1)} />
-                    {day.plan2 && <SessionPanel which={2} day={day} metrics={m} offline={!!offlineSince} sending={sending} onSend={() => sendToWatch(2)} />}
+                    {(day.plans_extra ?? []).map((_, i) => (
+                      <SessionPanel key={i} which={i + 2} day={day} metrics={m} offline={!!offlineSince} sending={sending} onSend={() => sendToWatch(i + 2)} />
+                    ))}
                     {day.feedback ? (
                       <section className="panel lift">
                         <span className="label">Your feedback</span>

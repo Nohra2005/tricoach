@@ -1,6 +1,6 @@
 // One generation job: gathers the data, calls the model, validates, and stores the day
 // record and job status. /api/generate puts the job on a queue; worker.ts runs it.
-import type { DayRecord, Metrics } from "../../shared/schemas";
+import type { DayRecord, Metrics, Plan, StoredPlan } from "../../shared/schemas";
 import { addDays, weekday } from "./dates";
 import { hardDates, loadMetrics } from "./data";
 import { generatePlan, provider, type GenerateResult } from "./generator";
@@ -9,6 +9,7 @@ import { demoSamplePlan } from "./demo";
 import { addDemoUsage, demoUsageToday } from "./store";
 import { PROMPT_VERSION } from "./coach-prompt";
 import { parsePace } from "./thresholds";
+import { allowTwoHard, estimateLoad, loadBudget, sportsToday } from "./load";
 import { HARD_RULE } from "./intervals";
 import { getDay, getSettings, listDays, now, putDay, putJob } from "./store";
 
@@ -58,7 +59,17 @@ async function demoMayUseAi(date: string, events: { type: string; at: string }[]
   return mine < DEMO_PER_VISITOR && (await demoUsageToday(date)) < limit;
 }
 
+// Where a sport is done, for the demo's fixed sample sessions.
+function placeFor(sport: string, locations: readonly string[]): "pool" | "indoor_trainer" | "outdoor_bike" | "run" | "gym" {
+  if (sport === "swim") return "pool";
+  if (sport === "bike") return locations.includes("indoor_trainer") && !locations.includes("outdoor_bike") ? "indoor_trainer" : "outdoor_bike";
+  if (sport === "run") return "run";
+  return "gym";
+}
+
 // Runs one generation job for the current user (set by the caller with runAs).
+// The athlete ticks the sports they will do today; each gets its own session, written one
+// after another so each knows the earlier ones, with rules on balance and training load.
 export async function runGeneration(jobId: string, date: string): Promise<void> {
   await putJob({ id: jobId, date, status: "running", error: null });
   const started = Date.now();
@@ -67,17 +78,25 @@ export async function runGeneration(jobId: string, date: string): Promise<void> 
   try {
     const [day, settings, metrics, history] = await Promise.all([getDay(date), getSettings(), loadMetrics(date), listDays()]);
     if (!day?.checkin) throw new Error("No check-in for this date");
-    const { submitted_at: _, ...fullCheckin } = day.checkin;
-    // The check-in describes session 1; "second" (a double day) is handled after it.
-    const { second, ...checkin } = fullCheckin;
+    const { submitted_at: _, ...checkin } = day.checkin;
     const hard = hardDates(date, metrics, history);
     const thisWeek = settings.this_week && settings.this_week.until >= date ? settings.this_week : null;
     const from6 = addDays(date, -6);
     const sessionsLast6Days = { swim: 0, bike: 0, run: 0 };
+    let last6Load = 0;
     for (const a of metrics.activities14) {
-      if (a.date >= from6 && a.date < date && a.sport !== "other") sessionsLast6Days[a.sport]++;
+      if (a.date >= from6 && a.date < date) {
+        if (a.sport !== "other") sessionsLast6Days[a.sport]++;
+        last6Load += a.load ?? 0;
+      }
     }
     const { this_week: _tw, version: _v, ...preferences } = settings;
+
+    // One session per ticked sport (bike counts once even if both bike places are ticked).
+    const sports = sportsToday(checkin.locations, settings.strength);
+    const several = sports.length >= 2;
+    const twoHard = allowTwoHard(checkin);
+    const budget = loadBudget({ ctl: metrics.today.ctl, tsb: metrics.today.tsb, weekSoFar: last6Load, sessions: Math.max(1, sports.length), allowTwoHard: twoHard });
 
     const input = {
       date,
@@ -104,8 +123,18 @@ export async function runGeneration(jobId: string, date: string): Promise<void> 
       hard_days_last_14: hard,
       hard_rule: HARD_RULE,
       previous_plans_last_14_days: pastPlans(history, date),
+      training_load_budget:
+        budget.dayCap === null
+          ? null
+          : {
+              typical_daily_load: Math.round(budget.ctl ?? 0),
+              day_cap: budget.dayCap,
+              week_cap: budget.weekCap,
+              load_last_6_days: budget.weekSoFar,
+              estimate: "load = minutes / 60 x IF^2 x 100, IF: recovery 0.55, easy 0.68, moderate 0.82, hard 0.95",
+              ...(budget.tired ? { note: "form is low, so the day cap is reduced" } : {}),
+            },
       checkin,
-      ...(second ? { double_day: { session: 1, of: 2, second_session_later_today: { minutes: second.minutes, locations: second.locations } } } : {}),
     };
 
     const cssText = metrics.thresholds?.swim.threshold ?? null;
@@ -124,15 +153,69 @@ export async function runGeneration(jobId: string, date: string): Promise<void> 
         runTargets: settings.run_targets,
       },
     };
-    let result: GenerateResult;
+
+    const todayList: (Plan["sport"] | null)[] = several ? sports : [null];
+    const plans: StoredPlan[] = [];
+    const earlier: { sport: string; intensity: Plan["intensity"]; minutes: number; title: string }[] = [];
+    const attempts: GenerateResult["attempts"] = [];
+    let tokensIn = 0;
+    let tokensOut = 0;
+    let answeredBy: string | null = null;
     let usedSample = false;
-    if (isDemo() && !(await demoMayUseAi(date, day.events))) {
-      // Public demo over its daily AI budget: a labelled fixed sample instead.
-      usedSample = true;
-      result = { plan: demoSamplePlan(checkin), error: null, attempts: [{ ok: true, error: null, raw: null }], answeredBy: "demo-sample", inputTokens: 0, outputTokens: 0 };
-    } else {
-      if (isDemo()) await addDemoUsage(date);
-      result = await generatePlan(input, ctx);
+    let jobError: string | null = null;
+    const sessionSports = { ...sessionsLast6Days };
+
+    for (let i = 0; i < todayList.length; i++) {
+      const mustBe = todayList[i];
+      const remainingAfter = todayList.length - 1 - i;
+      const minutesLeft = checkin.minutes - earlier.reduce((a, e) => a + e.minutes, 0) - 15 * remainingAfter;
+      const inputI = several
+        ? {
+            ...input,
+            plan_for_today: {
+              sessions_planned: todayList.length,
+              this_session: i + 1,
+              must_be_sport: mustBe,
+              sports_today: sports,
+              allow_two_hard: twoHard,
+              minutes_left: Math.max(0, minutesLeft),
+              earlier_sessions_today: earlier.map((e) => ({ sport: e.sport, title: e.title, intensity: e.intensity, minutes: e.minutes, load: estimateLoad(e.minutes, e.intensity) })),
+            },
+          }
+        : input;
+      const ctxI = {
+        ...ctx,
+        prefs: { ...ctx.prefs, sessionsLast6Days: { ...sessionSports } },
+        day: { earlier: earlier.map(({ sport, intensity, minutes }) => ({ sport, intensity, minutes })), remainingAfter, mustBeSport: mustBe, allowTwoHard: twoHard, budget },
+      };
+
+      let result: GenerateResult;
+      if (usedSample || (isDemo() && !(await demoMayUseAi(date, day.events)))) {
+        // Public demo over its daily AI budget: a labelled fixed sample instead.
+        usedSample = true;
+        const where = mustBe ? [placeFor(mustBe, checkin.locations)] : checkin.locations;
+        result = { plan: demoSamplePlan({ ...checkin, locations: where }), error: null, attempts: [{ ok: true, error: null, raw: null }], answeredBy: "demo-sample", inputTokens: 0, outputTokens: 0 };
+      } else {
+        if (isDemo()) await addDemoUsage(date);
+        result = await generatePlan(inputI, ctxI);
+      }
+      attempts.push(...result.attempts);
+      tokensIn += result.inputTokens;
+      tokensOut += result.outputTokens;
+      answeredBy = result.answeredBy ?? answeredBy;
+
+      if (result.plan) {
+        plans.push(result.plan);
+        earlier.push({ sport: result.plan.sport, intensity: result.plan.intensity, minutes: result.plan.total_minutes, title: result.plan.title });
+        for (const x of (result.plan.sport === "brick" ? ["bike", "run"] : [result.plan.sport]) as string[]) {
+          if (x === "swim" || x === "bike" || x === "run") sessionSports[x]++;
+        }
+        day.events.push({ at: now(), type: "generate", detail: `${several ? `session ${i + 1} of ${todayList.length}, ` : ""}${result.attempts.length} attempt(s)` });
+      } else {
+        day.events.push({ at: now(), type: "generate_failed", detail: `${several ? `Session ${i + 1} (${mustBe}): ` : ""}${result.error}` });
+        jobError = i === 0 ? result.error : `${i} of ${todayList.length} sessions are ready, but the ${mustBe} session could not be written: ${result.error}`;
+        break;
+      }
     }
 
     const finishedAt = now();
@@ -140,61 +223,21 @@ export async function runGeneration(jobId: string, date: string): Promise<void> 
     day.generation = {
       provider: usedSample ? "demo-sample" : provider().name,
       model: usedSample ? "demo-sample" : provider().model(),
-      answered_by: result.answeredBy,
+      answered_by: answeredBy,
       prompt_version: PROMPT_VERSION,
       started_at: startedAt,
       finished_at: finishedAt,
       latency_ms: Date.now() - started,
-      input_tokens: result.inputTokens,
-      output_tokens: result.outputTokens,
-      attempts: result.attempts,
+      input_tokens: tokensIn,
+      output_tokens: tokensOut,
+      attempts,
       input,
     };
-    let jobError = result.error;
-    if (result.plan) {
+    if (plans.length > 0) {
       if (day.plan) day.previous_plans.push({ plan: day.plan, replaced_at: finishedAt });
-      day.plan = result.plan;
-      day.events.push({ at: finishedAt, type: "generate", detail: `${result.attempts.length} attempt(s)` });
-    } else {
-      day.events.push({ at: finishedAt, type: "generate_failed", detail: result.error });
-    }
-
-    if (result.plan && second) {
-      // Double day: the second session is written knowing the first one.
-      const first = result.plan;
-      const checkin2 = {
-        ...checkin,
-        minutes: second.minutes,
-        locations: second.locations,
-        pool_length: second.locations.includes("pool") ? (checkin.pool_length ?? null) : null,
-      };
-      const counted = (first.sport === "brick" ? ["bike", "run"] : [first.sport]).filter((x): x is "swim" | "bike" | "run" => x === "swim" || x === "bike" || x === "run");
-      const sessions2 = { ...sessionsLast6Days };
-      for (const x of counted) sessions2[x]++;
-      const input2 = {
-        ...input,
-        checkin: checkin2,
-        double_day: { session: 2, of: 2, first_session_today: { sport: first.sport, title: first.title, intensity: first.intensity, minutes: first.total_minutes } },
-      };
-      const ctx2 = { ...ctx, checkin: checkin2, firstToday: { sport: first.sport, intensity: first.intensity }, prefs: { ...ctx.prefs, sessionsLast6Days: sessions2 } };
-      let result2: GenerateResult;
-      if (usedSample || (isDemo() && !(await demoMayUseAi(date, day.events)))) {
-        result2 = { plan: demoSamplePlan(checkin2), error: null, attempts: [{ ok: true, error: null, raw: null }], answeredBy: "demo-sample", inputTokens: 0, outputTokens: 0 };
-      } else {
-        if (isDemo()) await addDemoUsage(date);
-        result2 = await generatePlan(input2, ctx2);
-      }
-      if (result2.plan) {
-        day.plan2 = result2.plan;
-        day.watch2 = null;
-        day.events.push({ at: now(), type: "generate", detail: `session 2, ${result2.attempts.length} attempt(s)` });
-      } else {
-        day.events.push({ at: now(), type: "generate_failed", detail: `Session 2: ${result2.error}` });
-        jobError = `Session 1 is ready, but session 2 could not be written: ${result2.error}`;
-      }
-    } else if (result.plan) {
-      day.plan2 = null; // a single-session day: drop a second session from an earlier version
-      day.watch2 = null;
+      day.plan = plans[0];
+      day.plans_extra = plans.slice(1);
+      day.watches_extra = plans.slice(1).map(() => null);
     }
     await putDay(day);
     await putJob({ id: jobId, date, status: jobError ? "error" : "done", error: jobError });

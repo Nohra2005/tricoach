@@ -6,7 +6,6 @@ import { ErrorBox, Scale } from "../components/ui";
 // illness, and pool length on pool days. Time and place are preset from the weekly
 // schedule in Preferences; pool length from the last swim.
 const MINUTES = [0, 30, 45, 60, 75, 90, 120];
-const MINUTES2 = [20, 30, 45, 60, 90];
 const PLACE: Record<Location, string> = {
   pool: "Pool",
   indoor_trainer: "Trainer",
@@ -33,19 +32,17 @@ export function CheckInForm(props: {
   const [pool, setPool] = useState<25 | 50>((init?.pool_length ?? (pre.poolLength === 50 ? 50 : 25)) as 25 | 50);
   const [hasPain, setHasPain] = useState(Boolean(init?.pain));
   const [pain, setPain] = useState(init?.pain ?? "");
-  const [double, setDouble] = useState(Boolean(init?.second));
-  const [minutes2, setMinutes2] = useState<number>(init?.second?.minutes ?? 45);
-  const [places2, setPlaces2] = useState<Location[]>(init?.second?.locations ?? []);
+  const [twoHard, setTwoHard] = useState(Boolean(init?.allow_two_hard));
   const [error, setError] = useState<string | null>(null);
+
+  // Every sport ticked gets its own session. The bike has two places but is one sport.
+  const ticked = places.filter((p) => p !== "none");
+  const sports = ticked.filter((p) => p !== "outdoor_bike" && p !== "indoor_trainer").length + (ticked.includes("outdoor_bike") || ticked.includes("indoor_trainer") ? 1 : 0);
 
   function toggle(p: Location) {
     if (p === "none") return setPlaces(places.includes("none") ? [] : ["none"]);
     const rest = places.filter((x) => x !== "none");
     setPlaces(rest.includes(p) ? rest.filter((x) => x !== p) : [...rest, p]);
-  }
-
-  function toggle2(p: Location) {
-    setPlaces2(places2.includes(p) ? places2.filter((x) => x !== p) : [...places2.filter((x) => x !== "none"), p]);
   }
 
   function submit() {
@@ -55,10 +52,9 @@ export function CheckInForm(props: {
       minutes: custom ? Number(custom) : minutes,
       locations: places,
       pain: hasPain ? pain.trim() || null : null,
-      pool_length: places.includes("pool") || (double && places2.includes("pool")) ? pool : null,
-      second: double ? { minutes: minutes2, locations: places2 } : null,
+      pool_length: places.includes("pool") ? pool : null,
+      allow_two_hard: sports >= 2 && twoHard ? true : undefined,
     });
-    if (double && places2.length === 0) return setError("Choose where you can train for the second session.");
     if (hasPain && !pain.trim()) return setError("Describe the pain or illness, or switch it back to None.");
     if (!parsed.success) return setError("Answer energy, soreness, time and at least one place.");
     setError(null);
@@ -83,22 +79,7 @@ export function CheckInForm(props: {
 
           <div className="q">
             <div className="spread">
-              <strong>Sessions today</strong>
-              <span className="small muted">a double day is two sessions</span>
-            </div>
-            <div className="seg" style={{ maxWidth: 360 }}>
-              <button type="button" className={!double ? "on" : ""} aria-pressed={!double} onClick={() => setDouble(false)}>
-                1 session
-              </button>
-              <button type="button" className={double ? "on" : ""} aria-pressed={double} onClick={() => setDouble(true)}>
-                2 sessions
-              </button>
-            </div>
-          </div>
-
-          <div className="q">
-            <div className="spread">
-              <strong>{double ? "Time for session 1" : "Time today"}</strong>
+              <strong>Time today</strong>
               {pre.minutes !== null && !init && <span className="small muted">from your schedule</span>}
             </div>
             <div className="seg">
@@ -123,8 +104,8 @@ export function CheckInForm(props: {
           <div className="q-grid">
             <div className="q">
               <div className="spread">
-                <strong>{double ? "Where, session 1" : "Where"}</strong>
-                <span className="small muted">all that apply</span>
+                <strong>Where</strong>
+                <span className="small muted">tick every sport you want to do today</span>
               </div>
               <div className="choices">
                 {LOCATIONS.map((l) => (
@@ -133,15 +114,18 @@ export function CheckInForm(props: {
                   </button>
                 ))}
               </div>
-              {!double && places.filter((p) => p !== "none").length >= 2 && (
-                <p className="small muted" style={{ marginTop: 10 }}>
-                  You ticked several places. TriCoach writes <strong>one</strong> session and picks the best one.{" "}
-                  <button type="button" className="link small" onClick={() => setDouble(true)}>
-                    Want two sessions today?
-                  </button>
-                </p>
+              {sports >= 2 && (
+                <div style={{ marginTop: 12 }}>
+                  <p className="small muted">
+                    You ticked {sports} sports. TriCoach writes <strong>a session for each</strong>, and shares your time and effort between them using your recent training.
+                  </p>
+                  <label className="row" style={{ marginTop: 8, gap: 8, cursor: "pointer" }}>
+                    <input type="checkbox" checked={twoHard} onChange={(e) => setTwoHard(e.target.checked)} style={{ width: "auto" }} />
+                    <span className="small">I want more than one hard session today</span>
+                  </label>
+                </div>
               )}
-              {(places.includes("pool") || (double && places2.includes("pool"))) && (
+              {places.includes("pool") && (
                 <div style={{ marginTop: 14 }}>
                   <div className="spread" style={{ marginBottom: 8 }}>
                     <strong style={{ fontSize: 15 }}>Pool length</strong>
@@ -180,44 +164,9 @@ export function CheckInForm(props: {
             </div>
           </div>
 
-          {double && (
-            <div className="q" style={{ borderTop: "1px solid var(--line-soft)", paddingTop: 20, marginTop: 24 }}>
-              <span className="label">Session 2 · later today</span>
-              <div className="q">
-                <div className="spread">
-                  <strong>Time</strong>
-                  <span className="small muted">minutes</span>
-                </div>
-                <div className="seg">
-                  {MINUTES2.map((m) => (
-                    <button key={m} type="button" className={minutes2 === m ? "on" : ""} aria-pressed={minutes2 === m} onClick={() => setMinutes2(m)}>
-                      {m}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="q">
-                <div className="spread">
-                  <strong>Where</strong>
-                  <span className="small muted">all that apply</span>
-                </div>
-                <div className="choices">
-                  {LOCATIONS.filter((l) => l !== "none").map((l) => (
-                    <button key={l} type="button" className={places2.includes(l) ? "on" : ""} aria-pressed={places2.includes(l)} onClick={() => toggle2(l)}>
-                      {PLACE[l]}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <p className="small muted" style={{ marginTop: 12 }}>
-                TriCoach writes session 1, then session 2 so they work together: a different sport when possible, and easy if the first one is hard.
-              </p>
-            </div>
-          )}
-
           <ErrorBox message={error} />
           <button className="primary" style={{ width: "100%", marginTop: 24, minHeight: 54, fontSize: 16 }} disabled={props.busy} onClick={submit}>
-            {props.busy ? "Saving..." : double ? "Write today's two sessions" : "Write today's session"}
+            {props.busy ? "Saving..." : sports >= 2 ? `Write today's ${sports} sessions` : "Write today's session"}
           </button>
         </div>
       </div>

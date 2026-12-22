@@ -24,15 +24,9 @@ export const CheckIn = z.object({
   pain: z.string().trim().min(1).max(500).nullable(),
   // Asked when the pool is ticked; pool length varies, so it is not a setting.
   pool_length: z.union([z.literal(25), z.literal(50)]).nullable().optional(),
-  // A double day: the time and places for a second session later the same day. The fields
-  // above describe the first session.
-  second: z
-    .object({
-      minutes: z.number().int().min(10).max(600),
-      locations: z.array(Location).min(1),
-    })
-    .nullable()
-    .optional(),
+  // On a day with several sports: the athlete says they want to go hard in more than one
+  // (otherwise at most one session of the day is above easy).
+  allow_two_hard: z.boolean().optional(),
 });
 export type CheckIn = z.infer<typeof CheckIn>;
 
@@ -396,9 +390,9 @@ export const DayRecord = z.object({
   checkin: CheckIn.extend({ submitted_at: z.string() }).nullable(),
   generation: Generation.nullable(),
   plan: StoredPlan.nullable(),
-  // The second session of a double day (written after the first), and its watch record.
-  plan2: StoredPlan.nullable().optional(),
-  watch2: WatchSend.nullable().optional(),
+  // Sessions 2, 3... of a day with several sports (plan is session 1), and their watch records.
+  plans_extra: z.array(StoredPlan).optional(),
+  watches_extra: z.array(WatchSend.nullable()).optional(),
   previous_plans: z.array(z.object({ plan: StoredPlan, replaced_at: z.string() })),
   feedback: z
     .object({

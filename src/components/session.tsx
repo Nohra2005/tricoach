@@ -31,14 +31,14 @@ export function SessionPanel(props: {
   offline: boolean;
   sending: boolean;
   onSend: () => void;
-  which?: 1 | 2; // 2 is the second session of a double day
+  which?: number; // 1 is the first session of the day, 2 the second, and so on
 }) {
   const { day, metrics, offline, sending, onSend } = props;
   const which = props.which ?? 1;
-  const plan = (which === 2 ? day.plan2 : day.plan)!;
-  const watch = which === 2 ? day.watch2 : day.watch;
-  const locations = which === 2 ? (day.checkin?.second?.locations ?? []) : (day.checkin?.locations ?? []);
-  const doubleDay = Boolean(day.plan2);
+  const plan = (which === 1 ? day.plan : day.plans_extra?.[which - 2])!;
+  const watch = which === 1 ? day.watch : (day.watches_extra?.[which - 2] ?? null);
+  const locations = day.checkin?.locations ?? [];
+  const sessionsToday = day.plan ? 1 + (day.plans_extra?.length ?? 0) : 0;
   const [easier, setEasier] = useState(false);
   const total = Math.round(workoutBlocks(plan, metrics.thresholds).reduce((a, b) => a + b.minutes, 0)) || plan.total_minutes;
   const indoor = locations.includes("indoor_trainer") && !locations.includes("outdoor_bike");
@@ -50,7 +50,7 @@ export function SessionPanel(props: {
       <header className="hero-head">
         <div>
           <div className="row">
-            {doubleDay && <span className="chip">Session {which} of 2</span>}
+            {sessionsToday > 1 && <span className="chip">Session {which} of {sessionsToday}</span>}
             <span className="sport-badge">
               <span className={`sport-dot ${sportKey(plan.sport)}`} />
               {SPORT_NAME[plan.sport]}
