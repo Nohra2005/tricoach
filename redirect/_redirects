@@ -1,1 +1,4 @@
+# Serve the file itself for the service worker (a file wins over this rule, unlike the forced one below).
+/sw.js  /sw.js  200
+# Everything else goes to the new app.
 /*  https://tricoach.tatiananohra5.workers.dev/:splat  301!
