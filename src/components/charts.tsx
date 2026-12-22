@@ -55,6 +55,13 @@ export function workoutBlocks(plan: StoredPlan, thresholds: Metrics["thresholds"
   return out.filter((b) => b.minutes > 0);
 }
 
+// Zone (1..6) of every step of a plan, for colouring the step table like the chart.
+export function stepZones(plan: StoredPlan, thresholds: Metrics["thresholds"] | null | undefined): number[] {
+  const th = plan.sport === "swim" ? thresholds?.swim.threshold : plan.sport === "run" ? thresholds?.run.threshold : null;
+  const thresholdSecs = th ? parseSecs(th) : null;
+  return plan.steps.map((s) => zoneOf(s, plan.sport, thresholdSecs));
+}
+
 export function WorkoutChart({ plan, thresholds }: { plan: StoredPlan; thresholds: Metrics["thresholds"] | null | undefined }) {
   const blocks = workoutBlocks(plan, thresholds);
   if (blocks.length === 0) return null;
@@ -82,7 +89,8 @@ export function WorkoutChart({ plan, thresholds }: { plan: StoredPlan; threshold
                 flex: b.minutes,
                 height: `${Math.max(12, (b.zone / 6) * 100)}%`,
                 background: ZONE_COLORS[b.zone],
-                opacity: b.rest ? 0.45 : 1,
+                opacity: b.rest ? 0.4 : 1,
+                animationDelay: `${Math.min(i * 25, 500)}ms`,
               }}
             />
           ))}
@@ -101,15 +109,16 @@ export function WorkoutChart({ plan, thresholds }: { plan: StoredPlan; threshold
 export function TrendChart({ trend }: { trend: NonNullable<Metrics["trend"]> }) {
   const pts = trend.filter((p) => p.ctl !== null && p.atl !== null) as { date: string; ctl: number; atl: number }[];
   if (pts.length < 3) return <p className="small muted">Not enough history yet. Fitness and fatigue need a few weeks of sessions.</p>;
-  const W = 340;
-  const H = 110;
+  const W = 520;
+  const H = 170;
   const tsb = pts.map((p) => p.ctl - p.atl);
   const lo = Math.min(0, ...tsb, ...pts.map((p) => p.ctl), ...pts.map((p) => p.atl));
   const hi = Math.max(10, ...pts.map((p) => p.ctl), ...pts.map((p) => p.atl), ...tsb);
   const x = (i: number) => (i / (pts.length - 1)) * W;
-  const y = (v: number) => H - ((v - lo) / (hi - lo || 1)) * (H - 8) - 4;
+  const y = (v: number) => H - ((v - lo) / (hi - lo || 1)) * (H - 16) - 8;
   const line = (vals: number[]) => vals.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
   const last = pts[pts.length - 1];
+  const area = `${line(pts.map((p) => p.ctl))} ${W},${H} 0,${H}`;
   return (
     <>
       <svg
@@ -119,17 +128,36 @@ export function TrendChart({ trend }: { trend: NonNullable<Metrics["trend"]> }) 
         height={H}
         viewBox={`0 0 ${W} ${H}`}
         preserveAspectRatio="none"
-        style={{ display: "block" }}
+        style={{ display: "block", overflow: "visible" }}
       >
-        <line x1="0" x2={W} y1={y(0)} y2={y(0)} stroke="var(--line)" strokeDasharray="3 3" />
-        <polyline points={line(pts.map((p) => p.ctl))} fill="none" stroke="#2563EB" strokeWidth="2.5" vectorEffect="non-scaling-stroke" />
-        <polyline points={line(pts.map((p) => p.atl))} fill="none" stroke="#DB2777" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-        <polyline points={line(tsb)} fill="none" stroke="var(--accent)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+        <defs>
+          <linearGradient id="tc-fit" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#2563EB" stopOpacity="0.22" />
+            <stop offset="1" stopColor="#2563EB" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        {[0.25, 0.5, 0.75].map((f) => (
+          <line key={f} x1="0" x2={W} y1={H * f} y2={H * f} stroke="var(--line-soft)" vectorEffect="non-scaling-stroke" />
+        ))}
+        <line x1="0" x2={W} y1={y(0)} y2={y(0)} stroke="var(--line)" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />
+        <polygon points={area} fill="url(#tc-fit)" />
+        <polyline points={line(pts.map((p) => p.ctl))} fill="none" stroke="#2563EB" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+        <polyline points={line(pts.map((p) => p.atl))} fill="none" stroke="#DB2777" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+        <polyline points={line(tsb)} fill="none" stroke="var(--accent)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
       </svg>
-      <div className="row small mono" style={{ gap: 14, marginTop: 6 }}>
-        <span style={{ color: "#2563EB" }}>━ Fitness {Math.round(last.ctl)}</span>
-        <span style={{ color: "#DB2777" }}>━ Fatigue {Math.round(last.atl)}</span>
-        <span style={{ color: "var(--accent)" }}>━ Form {Math.round(last.ctl - last.atl)}</span>
+      <div className="legend">
+        <span>
+          <i style={{ background: "#2563EB" }} />
+          Fitness <span className="num">{Math.round(last.ctl)}</span>
+        </span>
+        <span>
+          <i style={{ background: "#DB2777" }} />
+          Fatigue <span className="num">{Math.round(last.atl)}</span>
+        </span>
+        <span>
+          <i style={{ background: "var(--accent)" }} />
+          Form <span className="num">{Math.round(last.ctl - last.atl)}</span>
+        </span>
       </div>
     </>
   );
@@ -157,9 +185,9 @@ export function WeekLoad({ date, activities }: { date: string; activities: Activ
     <>
       <div className="spread">
         <span className="label">Week load</span>
-        <span className="mono small muted">{Math.round(total)} load</span>
+        <span className="small muted num">{Math.round(total)} load</span>
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: 6, alignItems: "end", height: 70, marginTop: 10 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))", gap: 6, alignItems: "end", height: 96, marginTop: 14 }}>
         {days.map((x) => (
           <div
             key={x.iso}
@@ -167,9 +195,9 @@ export function WeekLoad({ date, activities }: { date: string; activities: Activ
             style={{
               height: `${Math.max(4, (x.load / max) * 100)}%`,
               background: x.load ? color(x.sport) : "var(--line)",
-              borderRadius: 3,
+              borderRadius: 8,
               outline: x.isToday ? "2px solid var(--text)" : "none",
-              outlineOffset: 1,
+              outlineOffset: 2,
             }}
           />
         ))}

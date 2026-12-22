@@ -56,101 +56,103 @@ export function CheckInForm(props: {
   }
 
   return (
-    <section className="panel" aria-label="Morning check-in">
-      <div className="spread">
-        <span className="label">Morning check-in</span>
-        <span className="small muted">Watch covers HRV, sleep, stress</span>
-      </div>
-      <Scale label="Energy" value={energy} onChange={setEnergy} low="drained" high="great" />
-      <Scale label="Muscle soreness" value={soreness} onChange={setSoreness} low="none" high="very sore" />
-
-      <div className="q">
-        <div className="spread">
-          <strong>Time today</strong>
-          {pre.minutes !== null && !init && <span className="small muted">from your schedule</span>}
+    <section className="panel hero" aria-label="Morning check-in">
+      <header className="hero-head">
+        <div>
+          <span className="sport-badge">Morning check-in</span>
+          <h2 className="hero-title">How are you today?</h2>
+          <p className="hero-sub">Your watch already covers HRV, sleep and stress. These questions are what it can't see.</p>
         </div>
-        <div className="seg">
-          {MINUTES.map((m) => (
-            <button
-              key={m}
-              type="button"
-              className={!custom && minutes === m ? "on" : ""}
-              aria-pressed={!custom && minutes === m}
-              onClick={() => {
-                setMinutes(m);
-                setCustom("");
-              }}
-            >
-              {m === 0 ? "0" : m}
-            </button>
-          ))}
-        </div>
-        <input
-          type="number"
-          inputMode="numeric"
-          placeholder="Other minutes"
-          value={custom}
-          onChange={(e) => setCustom(e.target.value)}
-          aria-label="Other number of minutes"
-          style={{ marginTop: 6 }}
-        />
-      </div>
-
-      <div className="q">
-        <div className="spread">
-          <strong>Where</strong>
-          <span className="small muted">all that apply</span>
-        </div>
-        <div className="choices">
-          {LOCATIONS.map((l) => (
-            <button key={l} type="button" className={places.includes(l) ? "on" : ""} aria-pressed={places.includes(l)} onClick={() => toggle(l)}>
-              {PLACE[l]}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {places.includes("pool") && (
-        <div className="q">
-          <div className="spread">
-            <strong>Pool length</strong>
-            {pre.poolLength && !init && <span className="small muted">as your last swim</span>}
+      </header>
+      <div className="hero-body" style={{ gridTemplateColumns: "minmax(0, 1fr)" }}>
+        <div>
+          <div className="q-grid">
+            <Scale label="Energy" value={energy} onChange={setEnergy} low="drained" high="great" />
+            <Scale label="Muscle soreness" value={soreness} onChange={setSoreness} low="none" high="very sore" />
           </div>
-          <div className="seg">
-            {([25, 50] as const).map((p) => (
-              <button key={p} type="button" className={pool === p ? "on" : ""} aria-pressed={pool === p} onClick={() => setPool(p)}>
-                {p} m
-              </button>
-            ))}
+
+          <div className="q">
+            <div className="spread">
+              <strong>Time today</strong>
+              {pre.minutes !== null && !init && <span className="small muted">from your schedule</span>}
+            </div>
+            <div className="seg">
+              {MINUTES.map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  className={!custom && minutes === m ? "on" : ""}
+                  aria-pressed={!custom && minutes === m}
+                  onClick={() => {
+                    setMinutes(m);
+                    setCustom("");
+                  }}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+            <input type="number" inputMode="numeric" placeholder="Other minutes" value={custom} onChange={(e) => setCustom(e.target.value)} aria-label="Other number of minutes" style={{ marginTop: 8, maxWidth: 260 }} />
           </div>
-        </div>
-      )}
 
-      <div className="q">
-        <strong style={{ display: "block", marginBottom: 6, fontSize: 13 }}>Pain or illness</strong>
-        <div className="seg">
-          <button type="button" className={!hasPain ? "on" : ""} aria-pressed={!hasPain} onClick={() => setHasPain(false)}>
-            None
-          </button>
-          <button type="button" className={hasPain ? "on" : ""} aria-pressed={hasPain} onClick={() => setHasPain(true)}>
-            Something
+          <div className="q-grid">
+            <div className="q">
+              <div className="spread">
+                <strong>Where</strong>
+                <span className="small muted">all that apply</span>
+              </div>
+              <div className="choices">
+                {LOCATIONS.map((l) => (
+                  <button key={l} type="button" className={places.includes(l) ? "on" : ""} aria-pressed={places.includes(l)} onClick={() => toggle(l)}>
+                    {PLACE[l]}
+                  </button>
+                ))}
+              </div>
+              {places.includes("pool") && (
+                <div style={{ marginTop: 14 }}>
+                  <div className="spread" style={{ marginBottom: 8 }}>
+                    <strong style={{ fontSize: 15 }}>Pool length</strong>
+                    {pre.poolLength && !init && <span className="small muted">as your last swim</span>}
+                  </div>
+                  <div className="seg" style={{ maxWidth: 260 }}>
+                    {([25, 50] as const).map((p) => (
+                      <button key={p} type="button" className={pool === p ? "on" : ""} aria-pressed={pool === p} onClick={() => setPool(p)}>
+                        {p} m
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="q">
+              <strong style={{ display: "block", marginBottom: 8, fontSize: 15 }}>Pain or illness</strong>
+              <div className="seg" style={{ maxWidth: 360 }}>
+                <button type="button" className={!hasPain ? "on" : ""} aria-pressed={!hasPain} onClick={() => setHasPain(false)}>
+                  None
+                </button>
+                <button type="button" className={hasPain ? "on" : ""} aria-pressed={hasPain} onClick={() => setHasPain(true)}>
+                  Something
+                </button>
+              </div>
+              {hasPain && (
+                <textarea
+                  style={{ marginTop: 10 }}
+                  placeholder="What and where? For example: sore throat, left knee pain when running"
+                  value={pain}
+                  onChange={(e) => setPain(e.target.value)}
+                  aria-label="Describe the pain or illness"
+                />
+              )}
+            </div>
+          </div>
+
+          <ErrorBox message={error} />
+          <button className="primary" style={{ width: "100%", marginTop: 24, minHeight: 54, fontSize: 16 }} disabled={props.busy} onClick={submit}>
+            {props.busy ? "Saving..." : "Write today's session"}
           </button>
         </div>
-        {hasPain && (
-          <textarea
-            style={{ marginTop: 8 }}
-            placeholder="What and where? For example: sore throat, left knee pain when running"
-            value={pain}
-            onChange={(e) => setPain(e.target.value)}
-            aria-label="Describe the pain or illness"
-          />
-        )}
       </div>
-
-      <ErrorBox message={error} />
-      <button className="primary" style={{ width: "100%", marginTop: 14 }} disabled={props.busy} onClick={submit}>
-        {props.busy ? "Saving..." : "Write today's session"}
-      </button>
     </section>
   );
 }

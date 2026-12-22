@@ -69,7 +69,7 @@ function Threshold({ sport, label, t }: { sport: string; label: string; t: Sport
         </span>
         <span className={`chip ${measured ? "ok" : "warn"}`}>{measured ? "Measured" : "Not enough data"}</span>
       </div>
-      <div className="mono" style={{ fontSize: 22, fontWeight: 600, marginTop: 8, color: measured ? undefined : "var(--faint)" }}>
+      <div className="mono" style={{ fontFamily: "var(--display)", fontSize: 30, fontWeight: 800, letterSpacing: "-0.03em", marginTop: 10, color: measured ? undefined : "var(--faint)" }}>
         {measured ? t.threshold : "—"}
       </div>
       <p className={`small ${measured ? "muted" : ""}`} style={{ marginTop: 4 }}>

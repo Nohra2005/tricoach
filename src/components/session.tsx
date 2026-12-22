@@ -2,7 +2,7 @@
 // rationale, easier option, and the Garmin send panel.
 import { useState } from "react";
 import type { DayRecord, Metrics, StoredPlan } from "../../shared/schemas";
-import { WorkoutChart, workoutBlocks } from "./charts";
+import { WorkoutChart, stepZones, workoutBlocks } from "./charts";
 import { SPORT_NAME, sportKey } from "./ui";
 
 const WATCHABLE = new Set(["swim", "bike", "run"]);
@@ -38,80 +38,95 @@ export function SessionPanel(props: {
   const total = Math.round(workoutBlocks(plan, metrics.thresholds).reduce((a, b) => a + b.minutes, 0)) || plan.total_minutes;
   const indoor = day.checkin?.locations.includes("indoor_trainer") && !day.checkin.locations.includes("outdoor_bike");
   const where = plan.sport === "bike" ? (indoor ? "Indoor" : "Outdoor") : plan.sport === "swim" && day.checkin?.pool_length ? `${day.checkin.pool_length} m pool` : null;
+  const zones = stepZones(plan, metrics.thresholds);
 
   return (
-    <section className="panel" aria-label="Today's session">
-      <div className="spread" style={{ fontSize: 12, fontWeight: 700 }}>
-        <span className="row" style={{ gap: 8 }}>
-          <span className={`sport-dot ${sportKey(plan.sport)}`} />
-          <span style={{ textTransform: "uppercase", letterSpacing: "0.04em" }}>
-            {SPORT_NAME[plan.sport]}
-            {where ? ` · ${where}` : ""}
-          </span>
-          <span className={`chip ${plan.intensity === "hard" ? "hard" : plan.intensity === "moderate" ? "warn" : ""}`}>{plan.intensity}</span>
-        </span>
-        <span className="mono muted">{plan.total_minutes}:00</span>
-      </div>
-      <h2 style={{ fontSize: 19, fontWeight: 700, margin: "8px 0 12px" }}>{plan.title}</h2>
-
-      {plan.steps.length > 0 && (
-        <>
-          <WorkoutChart plan={plan} thresholds={metrics.thresholds} />
-          <table className="t" style={{ marginTop: 12 }}>
-            <thead>
-              <tr>
-                <th>STEP</th>
-                <th>{plan.steps.some((s) => s.distance_m !== null) ? "AMOUNT" : "TIME"}</th>
-                <th>TARGET</th>
-                <th className="num">ZONE</th>
-              </tr>
-            </thead>
-            <tbody>
-              {plan.steps.map((s, i) => (
-                <tr key={i}>
-                  <td style={{ fontWeight: 600 }}>
-                    {s.reps && s.reps > 1 ? `${s.reps} × ` : ""}
-                    {s.label}
-                    {s.rest_seconds ? <div className="small muted">rest {s.rest_seconds} s</div> : null}
-                    {s.notes && !s.rest_seconds ? <div className="small muted">{s.notes}</div> : null}
-                  </td>
-                  <td className="mono" style={{ whiteSpace: "nowrap" }}>{amount(s)}</td>
-                  <td>{s.target}</td>
-                  <td className="num mono" style={{ whiteSpace: "nowrap" }}>{zoneText(s)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {Math.abs(total - plan.total_minutes) > 5 && <p className="small muted" style={{ marginTop: 6 }}>About {total} min with rests.</p>}
-        </>
-      )}
-
-      <p style={{ marginTop: 12, fontSize: 13 }}>
-        <strong>Rationale.</strong> {plan.why}
-      </p>
-      {plan.warnings.length > 0 && (
-        <div className="panel notice small" style={{ marginTop: 10 }}>
-          <strong>Watch for:</strong> {plan.warnings.join(" ")}
+    <section className="panel hero" data-sport={sportKey(plan.sport)} aria-label="Today's session">
+      <header className="hero-head">
+        <div>
+          <div className="row">
+            <span className="sport-badge">
+              <span className={`sport-dot ${sportKey(plan.sport)}`} />
+              {SPORT_NAME[plan.sport]}
+            </span>
+            {where && <span className="chip">{where}</span>}
+            <span className={`chip ${plan.intensity === "hard" ? "hard" : plan.intensity === "moderate" ? "warn" : ""}`}>{plan.intensity}</span>
+          </div>
+          <h2 className="hero-title">{plan.title}</h2>
         </div>
-      )}
-      {easier && (
-        <div className="panel" style={{ marginTop: 10, background: "var(--surface-2)" }}>
-          <div className="label">Easier option</div>
-          <p style={{ marginTop: 4 }}>{plan.easier_option}</p>
+        <div className="hero-stat">
+          <span className="big">{plan.total_minutes}</span>
+          <span className="unit">minutes</span>
         </div>
-      )}
+      </header>
 
-      <div className="btn-row" style={{ marginTop: 12 }}>
-        {WATCHABLE.has(plan.sport) && (
-          <button type="button" className="primary" disabled={sending || offline || plan.steps.some((s) => s.target_spec === null)} onClick={onSend}>
-            {sending ? "Sending..." : day.watch && !watchStale(day) ? "Send again" : "Send to Garmin"}
-          </button>
-        )}
-        <button type="button" aria-pressed={easier} onClick={() => setEasier(!easier)}>
-          {easier ? "Hide easier option" : "Easier option"}
-        </button>
+      <div className="hero-body">
+        <div className="session-main">
+          {plan.steps.length > 0 && (
+            <>
+              <WorkoutChart plan={plan} thresholds={metrics.thresholds} />
+              <table className="t">
+                <thead>
+                  <tr>
+                    <th>STEP</th>
+                    <th>{plan.steps.some((s) => s.distance_m !== null) ? "AMOUNT" : "TIME"}</th>
+                    <th>TARGET</th>
+                    <th className="num">ZONE</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {plan.steps.map((s, i) => (
+                    <tr key={i}>
+                      <td style={{ fontWeight: 600 }}>
+                        {s.reps && s.reps > 1 ? `${s.reps} × ` : ""}
+                        {s.label}
+                        {s.rest_seconds ? <div className="small muted" style={{ fontWeight: 400 }}>rest {s.rest_seconds} s</div> : null}
+                        {s.notes && !s.rest_seconds ? <div className="small muted" style={{ fontWeight: 400 }}>{s.notes}</div> : null}
+                      </td>
+                      <td className="num" style={{ whiteSpace: "nowrap" }}>{amount(s)}</td>
+                      <td>{s.target}</td>
+                      <td className="num" style={{ whiteSpace: "nowrap" }}>
+                        {zoneText(s) && <span className={`zone z${zones[i]}`}>{zoneText(s)}</span>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {Math.abs(total - plan.total_minutes) > 5 && <p className="small muted">About {total} min with rests.</p>}
+            </>
+          )}
+        </div>
+
+        <aside className="session-side">
+          <div className="why">
+            <strong>Why this session</strong>
+            {plan.why}
+          </div>
+          {plan.warnings.length > 0 && (
+            <div className="callout">
+              <strong>Watch for: </strong>
+              {plan.warnings.join(" ")}
+            </div>
+          )}
+          {easier && (
+            <div className="why">
+              <strong>Easier option</strong>
+              {plan.easier_option}
+            </div>
+          )}
+          <div className="actions">
+            {WATCHABLE.has(plan.sport) && (
+              <button type="button" className="primary" disabled={sending || offline || plan.steps.some((s) => s.target_spec === null)} onClick={onSend}>
+                {sending ? "Sending..." : day.watch && !watchStale(day) ? "Send again" : "Send to Garmin"}
+              </button>
+            )}
+            <button type="button" aria-pressed={easier} onClick={() => setEasier(!easier)}>
+              {easier ? "Hide easier option" : "Easier option"}
+            </button>
+          </div>
+          {WATCHABLE.has(plan.sport) && <WatchStatus day={day} />}
+        </aside>
       </div>
-      {WATCHABLE.has(plan.sport) && <WatchStatus day={day} />}
     </section>
   );
 }
@@ -134,7 +149,7 @@ function WatchStatus({ day }: { day: DayRecord }) {
         <span style={{ color: w.parsed_ok === false ? "var(--warn)" : "var(--ok)", fontWeight: 600 }}>
           {w.simulated ? "● Demo: shown, not sent" : w.parsed_ok === false ? "● Sent as text only" : "● On your calendar"}
         </span>
-        <span className="muted mono">
+        <span className="muted num">
           {" "}
           {new Date(w.sent_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
           {w.parsed_steps !== null ? ` · ${w.parsed_steps} steps` : ""}

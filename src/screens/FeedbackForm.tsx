@@ -30,13 +30,13 @@ export function FeedbackForm(props: { busy: boolean; onSubmit: (f: Feedback) => 
   }
 
   return (
-    <section className="panel" aria-label="After the session">
+    <section className="panel lift" aria-label="After the session">
       <span className="label">After the session</span>
       <div className="q">
-        <strong style={{ display: "block", marginBottom: 6, fontSize: 13 }}>Did you do it?</strong>
+        <strong style={{ display: "block", marginBottom: 8, fontSize: 15 }}>Did you do it?</strong>
         <div className="seg">
           {FOLLOWED.map(([v, label]) => (
-            <button key={v} type="button" className={followed === v ? "on" : ""} aria-pressed={followed === v} onClick={() => setFollowed(v)} style={{ fontFamily: "var(--sans)", fontSize: 13 }}>
+            <button key={v} type="button" className={followed === v ? "on" : ""} aria-pressed={followed === v} onClick={() => setFollowed(v)} style={{ fontSize: 14 }}>
               {label}
             </button>
           ))}
@@ -55,7 +55,7 @@ export function FeedbackForm(props: { busy: boolean; onSubmit: (f: Feedback) => 
         <textarea value={notes} onChange={(e) => setNotes(e.target.value)} />
       </label>
       <ErrorBox message={error} />
-      <button className="primary" style={{ width: "100%", marginTop: 12 }} disabled={props.busy} onClick={submit}>
+      <button className="primary" style={{ width: "100%", marginTop: 16 }} disabled={props.busy} onClick={submit}>
         {props.busy ? "Saving..." : "Save"}
       </button>
     </section>

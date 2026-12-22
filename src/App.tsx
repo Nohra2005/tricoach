@@ -5,7 +5,7 @@ import { Today } from "./screens/Today";
 import { History } from "./screens/History";
 import { SettingsScreen } from "./screens/Settings";
 import { load, save } from "./storage";
-import { Icon } from "./components/ui";
+import { Icon, Logo } from "./components/ui";
 
 type Tab = "today" | "history" | "settings";
 
@@ -63,38 +63,54 @@ export function App() {
 
   if (!authed) return <Passcode onDone={() => setAuthed(true)} />;
 
+  const items: [Tab, string][] = [
+    ["today", "Today"],
+    ["history", "History"],
+    ["settings", "Settings"],
+  ];
+
   return (
-    <>
-      {demo && (
-        <div className="demo-banner" role="note">
-          <span>
-            <strong>Demo</strong> · a made-up athlete and data. Nothing here touches a real account.
-          </span>
-          <button className="link" onClick={signOut}>
-            Exit demo
-          </button>
+    <div className="shell">
+      <nav className="tabs" aria-label="Main">
+        <div className="nav-brand">
+          <Logo />
+          <span className="wordmark">TriCoach</span>
         </div>
-      )}
-      {tab === "today" && <Today />}
-      {tab === "history" && <History />}
-      {tab === "settings" && <SettingsScreen onSignOut={signOut} demo={demo} />}
-      <nav className="tabs">
-        <div className="nav-brand brand">
-          TriCoach
-          {name && <div className="nav-user">{name}</div>}
+        <div className="nav-items">
+          {items.map(([t, label]) => (
+            <button key={t} className={tab === t ? "active" : ""} onClick={() => go(t)} aria-current={tab === t ? "page" : undefined} title={label}>
+              <Icon name={t} />
+              <span>{label}</span>
+            </button>
+          ))}
         </div>
-        {(["today", "history", "settings"] as Tab[]).map((t) => (
-          <button
-            key={t}
-            className={tab === t ? "active" : ""}
-            onClick={() => go(t)}
-            aria-current={tab === t ? "page" : undefined}
-          >
-            <Icon name={t} />
-            {t[0].toUpperCase() + t.slice(1)}
+        <div className="nav-user">
+          <button className="avatar" onClick={signOut} title={demo ? "Exit demo" : "Sign out"} aria-label={demo ? "Exit demo" : "Sign out"}>
+            {(name ?? "?").slice(0, 1).toUpperCase()}
           </button>
-        ))}
+          <div className="who row" style={{ gap: 0 }}>
+            <strong>{name ?? "Athlete"}</strong>
+            <button className="link small" onClick={signOut} style={{ fontWeight: 500 }}>
+              {demo ? "Exit demo" : "Sign out"}
+            </button>
+          </div>
+        </div>
       </nav>
-    </>
+      <div className="content">
+        {demo && (
+          <div className="demo-banner" role="note">
+            <span>
+              <strong>Demo</strong> · a made-up athlete and data. Nothing here touches a real account.
+            </span>
+            <button className="link" onClick={signOut}>
+              Exit demo
+            </button>
+          </div>
+        )}
+        {tab === "today" && <Today />}
+        {tab === "history" && <History />}
+        {tab === "settings" && <SettingsScreen onSignOut={signOut} demo={demo} />}
+      </div>
+    </div>
   );
 }

@@ -19,99 +19,103 @@ function DayRow({ d }: { d: DayRecord }) {
   const m = d.metrics?.today;
   const p = d.plan;
   return (
-    <details className="panel" style={{ padding: 0 }}>
-      <summary style={{ padding: "12px 14px", display: "block" }}>
-        <div className="spread">
-          <span className="row" style={{ gap: 8 }}>
-            <span className={`sport-dot ${p ? sportKey(p.sport) : ""}`} />
-            <span className="mono small muted">{dayLabel(d.date)}</span>
-          </span>
+    <details className="panel hrow">
+      <summary className="hsum">
+        <span className="hdate">
+          <span className={`sport-dot ${p ? sportKey(p.sport) : ""}`} />
+          {dayLabel(d.date)}
+        </span>
+        <span className="htitle">
+          <strong>{p ? p.title : d.checkin ? "Check-in only, no session" : "No check-in"}</strong>
+          <small>
+            {p ? `${SPORT_NAME[p.sport]} · ${p.total_minutes} min · ${p.intensity}` : ""}
+            {d.feedback?.rpe ? ` · RPE ${d.feedback.rpe}` : ""}
+          </small>
+        </span>
+        <span className="hdur num">{p ? `${p.total_minutes} min` : ""}</span>
+        <span className="hint">{p ? <span className={`chip ${p.intensity === "hard" ? "hard" : p.intensity === "moderate" ? "warn" : ""}`}>{p.intensity}</span> : null}</span>
+        <span className="hout">
           <Outcome d={d} />
-        </div>
-        <div style={{ fontWeight: 600, marginTop: 4 }}>{p ? p.title : d.checkin ? "Check-in only, no session" : "No check-in"}</div>
-        <div className="small muted mono">
-          {p ? `${SPORT_NAME[p.sport]} · ${p.total_minutes} min · ${p.intensity}` : ""}
-          {d.feedback?.rpe ? ` · RPE ${d.feedback.rpe}` : ""}
-          {d.matched_activity ? ` · did ${fmt(d.matched_activity.minutes, " min")}` : ""}
-        </div>
+        </span>
+        <span className="hrpe num muted">{d.feedback?.rpe ? `RPE ${d.feedback.rpe}` : ""}</span>
       </summary>
-      <div style={{ padding: "0 14px 14px", display: "flex", flexDirection: "column", gap: 10 }}>
-        {p && p.steps.length > 0 && <WorkoutChart plan={p} thresholds={d.metrics?.thresholds ?? null} />}
-        <table className="t">
-          <tbody>
-            <tr>
-              <td className="muted">Watch</td>
-              <td className="mono">
-                {m
-                  ? `HRV ${fmt(m.hrv)} · RHR ${fmt(m.resting_hr)} · sleep ${hm(m.sleep_hours)} · TSB ${fmt(m.tsb, "", 1)}`
-                  : "no data"}
-                {d.metrics && d.metrics.flags.length > 0 && (
-                  <div className="small" style={{ color: "var(--warn)" }}>
-                    {d.metrics.flags.map((f) => `${f.label} ${f.direction}`).join(", ")}
-                  </div>
-                )}
-              </td>
-            </tr>
-            <tr>
-              <td className="muted">Check-in</td>
-              <td>
-                {d.checkin ? (
-                  <>
-                    Energy {d.checkin.energy} · soreness {d.checkin.soreness} · {d.checkin.minutes} min · {d.checkin.locations.join(", ")}
-                    {d.checkin.pool_length ? ` · ${d.checkin.pool_length} m pool` : ""}
-                    {d.checkin.pain ? <div className="small" style={{ color: "var(--warn)" }}>Pain/illness: {d.checkin.pain}</div> : null}
-                  </>
-                ) : (
-                  <span className="muted">none</span>
-                )}
-              </td>
-            </tr>
-            {p && (
+      <div className="hdetail">
+        <div className="stack">
+          {p && p.steps.length > 0 && <WorkoutChart plan={p} thresholds={d.metrics?.thresholds ?? null} />}
+          {p && (
+            <div className="why" style={{ ["--sport" as string]: "var(--accent)" }}>
+              <strong>Why this session</strong>
+              {p.why}
+              {d.previous_plans.length > 0 && <div className="small muted">Rewritten {d.previous_plans.length} time(s) that day.</div>}
+            </div>
+          )}
+        </div>
+        <div className="stack">
+          <table className="t">
+            <tbody>
               <tr>
-                <td className="muted">Rationale</td>
-                <td>
-                  {p.why}
-                  {d.previous_plans.length > 0 && <div className="small muted">Rewritten {d.previous_plans.length} time(s) that day.</div>}
+                <td className="muted">Watch</td>
+                <td className="mono">
+                  {m ? `HRV ${fmt(m.hrv)} · RHR ${fmt(m.resting_hr)} · sleep ${hm(m.sleep_hours)} · form ${fmt(m.tsb, "", 1)}` : "no data"}
+                  {d.metrics && d.metrics.flags.length > 0 && (
+                    <div className="small" style={{ color: "var(--warn)" }}>
+                      {d.metrics.flags.map((f) => `${f.label} ${f.direction}`).join(", ")}
+                    </div>
+                  )}
                 </td>
               </tr>
-            )}
-            <tr>
-              <td className="muted">Feedback</td>
-              <td>
-                {d.feedback ? (
-                  <>
-                    {FOLLOWED[d.feedback.followed]}
-                    {d.feedback.reason ? `: ${d.feedback.reason}` : ""} · RPE {fmt(d.feedback.rpe)} · felt {fmt(d.feedback.feel)}/5
-                    {d.feedback.notes ? <div className="small muted">{d.feedback.notes}</div> : null}
-                  </>
-                ) : (
-                  <span className="muted">none</span>
-                )}
-              </td>
-            </tr>
-            <tr>
-              <td className="muted">Recorded</td>
-              <td>
-                {d.matched_activity ? (
-                  <>
-                    {d.matched_activity.type}, {fmt(d.matched_activity.minutes, " min")}
-                    {d.matched_activity.distance_km !== null ? `, ${d.matched_activity.distance_km} km` : ""} · load {fmt(d.matched_activity.load)} · HR{" "}
-                    {fmt(d.matched_activity.avg_hr)}
-                    <div className="small muted">Matched by {d.matched_activity.match_rule}.</div>
-                  </>
-                ) : (
-                  <span className="muted">no matched activity</span>
-                )}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-        {d.generation && (
-          <p className="small muted mono">
-            {d.generation.answered_by ?? d.generation.model} · prompt {d.generation.prompt_version} · {d.generation.attempts.length} attempt(s) ·{" "}
-            {Math.round(d.generation.latency_ms / 1000)} s · {d.generation.input_tokens + d.generation.output_tokens} tokens
-          </p>
-        )}
+              <tr>
+                <td className="muted">Check-in</td>
+                <td>
+                  {d.checkin ? (
+                    <>
+                      Energy {d.checkin.energy} · soreness {d.checkin.soreness} · {d.checkin.minutes} min · {d.checkin.locations.join(", ")}
+                      {d.checkin.pool_length ? ` · ${d.checkin.pool_length} m pool` : ""}
+                      {d.checkin.pain ? <div className="small" style={{ color: "var(--warn)" }}>Pain/illness: {d.checkin.pain}</div> : null}
+                    </>
+                  ) : (
+                    <span className="muted">none</span>
+                  )}
+                </td>
+              </tr>
+              <tr>
+                <td className="muted">Feedback</td>
+                <td>
+                  {d.feedback ? (
+                    <>
+                      {FOLLOWED[d.feedback.followed]}
+                      {d.feedback.reason ? `: ${d.feedback.reason}` : ""} · RPE {fmt(d.feedback.rpe)} · felt {fmt(d.feedback.feel)}/5
+                      {d.feedback.notes ? <div className="small muted">{d.feedback.notes}</div> : null}
+                    </>
+                  ) : (
+                    <span className="muted">none</span>
+                  )}
+                </td>
+              </tr>
+              <tr>
+                <td className="muted">Recorded</td>
+                <td>
+                  {d.matched_activity ? (
+                    <>
+                      {d.matched_activity.type}, {fmt(d.matched_activity.minutes, " min")}
+                      {d.matched_activity.distance_km !== null ? `, ${d.matched_activity.distance_km} km` : ""} · load {fmt(d.matched_activity.load)} · HR{" "}
+                      {fmt(d.matched_activity.avg_hr)}
+                      <div className="small muted">Matched by {d.matched_activity.match_rule}.</div>
+                    </>
+                  ) : (
+                    <span className="muted">no matched activity</span>
+                  )}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          {d.generation && (
+            <p className="small muted num">
+              {d.generation.answered_by ?? d.generation.model} · prompt {d.generation.prompt_version} · {d.generation.attempts.length} attempt(s) ·{" "}
+              {Math.round(d.generation.latency_ms / 1000)} s · {d.generation.input_tokens + d.generation.output_tokens} tokens
+            </p>
+          )}
+        </div>
       </div>
     </details>
   );
@@ -157,39 +161,42 @@ export function History() {
   return (
     <main>
       <header className="band">
-        <div className="spread">
-          <h1>History</h1>
-          <div className="btn-row">
+        <div className="head-row">
+          <div>
+            <div className="label">Every session TriCoach wrote, and what you did</div>
+            <h1>History</h1>
+          </div>
+          <div className="btn-row" style={{ flex: "none" }}>
             <button disabled={busy} onClick={() => run(() => api.download("csv"))}>
-              CSV
+              Export CSV
             </button>
             <button disabled={busy} onClick={() => run(() => api.download("json"))}>
-              JSON
+              Export JSON
             </button>
           </div>
         </div>
+      </header>
+      <div className="page">
         {days && days.length > 0 && (
-          <div className="strip" style={{ marginTop: 12 }}>
-            <div className="cell">
-              <div className="label" style={{ fontSize: 10 }}>Sessions</div>
-              <div className="v">{withPlan.length}</div>
+          <div className="metrics">
+            <div className="metric">
+              <div className="m-label">Sessions</div>
+              <div className="m-value">{withPlan.length}</div>
             </div>
-            <div className="cell">
-              <div className="label" style={{ fontSize: 10 }}>Done</div>
-              <div className="v">{done}</div>
+            <div className="metric">
+              <div className="m-label">Done as planned</div>
+              <div className="m-value">{done}</div>
             </div>
-            <div className="cell">
-              <div className="label" style={{ fontSize: 10 }}>Modified</div>
-              <div className="v">{modified}</div>
+            <div className="metric">
+              <div className="m-label">Modified</div>
+              <div className="m-value">{modified}</div>
             </div>
-            <div className={`cell ${skipped ? "warn" : ""}`}>
-              <div className="label" style={{ fontSize: 10 }}>Skipped</div>
-              <div className="v">{skipped}</div>
+            <div className={`metric${skipped ? " warn" : ""}`}>
+              <div className="m-label">Skipped</div>
+              <div className="m-value">{skipped}</div>
             </div>
           </div>
         )}
-      </header>
-      <div className="page">
         <button
           className="link"
           style={{ alignSelf: "flex-start" }}
@@ -208,6 +215,16 @@ export function History() {
         <ErrorBox message={error} />
         {days === null && !error && <div className="spinner" />}
         {days?.length === 0 && <p className="muted">Nothing yet. Your first check-in will show here.</p>}
+        {days && days.length > 0 && (
+          <div className="hhead" aria-hidden>
+            <span>Date</span>
+            <span>Session</span>
+            <span>Time</span>
+            <span>Intensity</span>
+            <span>Outcome</span>
+            <span>RPE</span>
+          </div>
+        )}
         {days?.map((d) => (
           <DayRow key={d.date} d={d} />
         ))}
