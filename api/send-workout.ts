@@ -13,17 +13,25 @@ import { isDemo } from "./lib/auth";
 import { getDay, now, putDay } from "./lib/store";
 import { parsedSummary, toWorkoutText, watchType, whyNotSendable, type TextVariant } from "./lib/workout-text";
 
-const Body = z.object({ date: DateStr });
+// session 2 is the second session of a double day
+const Body = z.object({ date: DateStr, session: z.union([z.literal(1), z.literal(2)]).optional() });
 
 export default handle(async (req) => {
   requireUser(req);
-  const { date } = Body.parse(await readJson(req));
+  const { date, session } = Body.parse(await readJson(req));
+  const which = session ?? 1;
   const day = await getDay(date);
-  if (!day?.plan) throw new HttpError(409, "There is no session for this date");
-  const plan = day.plan;
+  const plan = which === 2 ? day?.plan2 : day?.plan;
+  if (!day || !plan) throw new HttpError(409, "There is no session for this date");
+  // Where this session is done: the check-in's places for session 1, the second block for session 2.
+  const locations = which === 2 ? (day.checkin?.second?.locations ?? []) : (day.checkin?.locations ?? []);
+  const setWatch = (w: NonNullable<typeof day.watch>) => {
+    if (which === 2) day.watch2 = w;
+    else day.watch = w;
+  };
 
   const reason = whyNotSendable(plan);
-  const type = watchType(plan, day.checkin);
+  const type = watchType(plan, { locations });
   if (reason || !type) throw new HttpError(422, reason ?? "This session can't be sent to the watch.");
 
   // The athlete's measured heart rate zones, as stored with the day's metrics.
@@ -34,7 +42,7 @@ export default handle(async (req) => {
     // The demo shows exactly what would be sent, without contacting intervals.icu.
     const text = toWorkoutText(plan, "full", { zones, intervalsMaxHr: measuredMax });
     const steps = text.split("\n").filter((l) => l.startsWith("- ")).length;
-    day.watch = {
+    setWatch({
       event_id: "demo",
       sent_at: at,
       plan_title: plan.title,
@@ -45,7 +53,7 @@ export default handle(async (req) => {
       format: "full",
       parsed_ok: true,
       simulated: true,
-    };
+    });
     day.events.push({ at, type: "send_to_watch", detail: "demo: simulated, nothing sent" });
     await putDay(day);
     return json({ day });
@@ -57,13 +65,13 @@ export default handle(async (req) => {
   const send = (variant: TextVariant) => {
     const text = toWorkoutText(plan, variant, hr);
     return upsertWorkout({
-      uid: `tricoach-${date}`, // same uid: sending again replaces the calendar entry
+      uid: `tricoach-${date}${which === 2 ? "-2" : ""}`, // same uid: sending again replaces the calendar entry
       date,
       type,
       name: plan.title,
       description: text,
       moving_time: plan.total_minutes * 60,
-      indoor: type === "VirtualRide" || (type === "Swim" && !!day.checkin?.locations.includes("pool")),
+      indoor: type === "VirtualRide" || (type === "Swim" && locations.includes("pool")),
     }).then(async (event) => {
       // Read back the parsed steps if the create response did not include them.
       const doc = event.workout_doc ?? (await getEvent(event.id).catch(() => null))?.workout_doc;
@@ -76,7 +84,7 @@ export default handle(async (req) => {
     let r = await send("full");
     if (!r.parsed.steps) r = await send("simple");
     const ok = !!r.parsed.steps;
-    day.watch = {
+    setWatch({
       event_id: r.event.id,
       sent_at: at,
       plan_title: plan.title,
@@ -86,7 +94,7 @@ export default handle(async (req) => {
       parsed_minutes: r.parsed.minutes,
       format: r.variant,
       parsed_ok: ok,
-    };
+    });
     day.events.push({
       at,
       type: ok ? "send_to_watch" : "send_to_watch_failed",

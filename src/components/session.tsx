@@ -31,12 +31,17 @@ export function SessionPanel(props: {
   offline: boolean;
   sending: boolean;
   onSend: () => void;
+  which?: 1 | 2; // 2 is the second session of a double day
 }) {
   const { day, metrics, offline, sending, onSend } = props;
-  const plan = day.plan!;
+  const which = props.which ?? 1;
+  const plan = (which === 2 ? day.plan2 : day.plan)!;
+  const watch = which === 2 ? day.watch2 : day.watch;
+  const locations = which === 2 ? (day.checkin?.second?.locations ?? []) : (day.checkin?.locations ?? []);
+  const doubleDay = Boolean(day.plan2);
   const [easier, setEasier] = useState(false);
   const total = Math.round(workoutBlocks(plan, metrics.thresholds).reduce((a, b) => a + b.minutes, 0)) || plan.total_minutes;
-  const indoor = day.checkin?.locations.includes("indoor_trainer") && !day.checkin.locations.includes("outdoor_bike");
+  const indoor = locations.includes("indoor_trainer") && !locations.includes("outdoor_bike");
   const where = plan.sport === "bike" ? (indoor ? "Indoor" : "Outdoor") : plan.sport === "swim" && day.checkin?.pool_length ? `${day.checkin.pool_length} m pool` : null;
   const zones = stepZones(plan, metrics.thresholds);
 
@@ -45,6 +50,7 @@ export function SessionPanel(props: {
       <header className="hero-head">
         <div>
           <div className="row">
+            {doubleDay && <span className="chip">Session {which} of 2</span>}
             <span className="sport-badge">
               <span className={`sport-dot ${sportKey(plan.sport)}`} />
               {SPORT_NAME[plan.sport]}
@@ -117,32 +123,29 @@ export function SessionPanel(props: {
           <div className="actions">
             {WATCHABLE.has(plan.sport) && (
               <button type="button" className="primary" disabled={sending || offline || plan.steps.some((s) => s.target_spec === null)} onClick={onSend}>
-                {sending ? "Sending..." : day.watch && !watchStale(day) ? "Send again" : "Send to Garmin"}
+                {sending ? "Sending..." : watch && !watchStale(plan, watch, which === 1 ? day.generation?.finished_at : undefined) ? "Send again" : "Send to Garmin"}
               </button>
             )}
             <button type="button" aria-pressed={easier} onClick={() => setEasier(!easier)}>
               {easier ? "Hide easier option" : "Easier option"}
             </button>
           </div>
-          {WATCHABLE.has(plan.sport) && <WatchStatus day={day} />}
+          {WATCHABLE.has(plan.sport) && <WatchStatus plan={plan} watch={watch ?? null} generatedAt={which === 1 ? day.generation?.finished_at : undefined} />}
         </aside>
       </div>
     </section>
   );
 }
 
-function watchStale(day: DayRecord): boolean {
-  const w = day.watch;
-  if (!w || !day.plan) return false;
-  return w.plan_title !== day.plan.title || (day.generation ? w.sent_at < day.generation.finished_at : false);
+function watchStale(plan: StoredPlan, w: NonNullable<DayRecord["watch"]>, generatedAt?: string): boolean {
+  return w.plan_title !== plan.title || (generatedAt ? w.sent_at < generatedAt : false);
 }
 
-function WatchStatus({ day }: { day: DayRecord }) {
-  const w = day.watch;
-  const legacy = day.plan!.steps.some((s) => s.target_spec === null);
+function WatchStatus({ plan, watch: w, generatedAt }: { plan: StoredPlan; watch: DayRecord["watch"]; generatedAt?: string }) {
+  const legacy = plan.steps.some((s) => s.target_spec === null);
   if (legacy) return <p className="small muted" style={{ marginTop: 8 }}>Written before watch support. Rewrite the session to send it.</p>;
   if (!w) return <p className="small muted" style={{ marginTop: 8 }}>Goes to your intervals.icu calendar, then Garmin. Sync your watch after sending.</p>;
-  if (watchStale(day)) return <p className="small" style={{ marginTop: 8, color: "var(--warn)" }}>You rewrote the session after sending. Send again to update your watch.</p>;
+  if (watchStale(plan, w, generatedAt)) return <p className="small" style={{ marginTop: 8, color: "var(--warn)" }}>You rewrote the session after sending. Send again to update your watch.</p>;
   return (
     <details style={{ marginTop: 8 }}>
       <summary className="small">
@@ -160,7 +163,7 @@ function WatchStatus({ day }: { day: DayRecord }) {
       </summary>
       <pre>{w.text}</pre>
       {w.parsed_ok === false && <p className="small" style={{ color: "var(--warn)" }}>intervals.icu kept this as text, so the watch shows a note instead of steps.</p>}
-      {day.plan!.sport === "swim" && <p className="small muted">Swims go to the watch as distances, repeats and rests. Garmin doesn't accept pace targets on pool steps.</p>}
+      {plan.sport === "swim" && <p className="small muted">Swims go to the watch as distances, repeats and rests. Garmin doesn't accept pace targets on pool steps.</p>}
     </details>
   );
 }

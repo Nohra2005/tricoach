@@ -225,11 +225,11 @@ export function Today() {
     }
   }
 
-  async function sendToWatch() {
+  async function sendToWatch(session: 1 | 2 = 1) {
     setSending(true);
     setError(null);
     try {
-      const { day } = await api.sendWorkout(date);
+      const { day } = await api.sendWorkout(date, session);
       setData((d) => (d ? { ...d, day } : d));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -318,7 +318,8 @@ export function Today() {
                   </section>
                 ) : day.plan && !editCheckin ? (
                   <>
-                    <SessionPanel day={day} metrics={m} offline={!!offlineSince} sending={sending} onSend={sendToWatch} />
+                    <SessionPanel day={day} metrics={m} offline={!!offlineSince} sending={sending} onSend={() => sendToWatch(1)} />
+                    {day.plan2 && <SessionPanel which={2} day={day} metrics={m} offline={!!offlineSince} sending={sending} onSend={() => sendToWatch(2)} />}
                     {day.feedback ? (
                       <section className="panel lift">
                         <span className="label">Your feedback</span>

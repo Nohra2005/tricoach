@@ -22,6 +22,8 @@ export interface RuleContext {
   // From Settings > Preferences (optional so older callers and tests still work)
   // The athlete's measured CSS in seconds per 100 m, when there is one
   swimCssSecs?: number | null;
+  // Set when this is the second session of a double day: what the first one was.
+  firstToday?: { sport: string; intensity: string } | null;
   prefs?: {
     strength: boolean;
     maxSessions: { swim: number | null; bike: number | null; run: number | null };
@@ -131,6 +133,15 @@ export function checkPlan(plan: Plan, ctx: RuleContext): string[] {
       if (/bilateral|both sides|every (3|three|5|five) strokes|alternate (breathing|sides)/i.test(text)) {
         v.push("The athlete keeps one-sided breathing: never ask for bilateral or alternate-side breathing, in any set.");
       }
+    }
+  }
+
+  // Double day: the second session is never hard, and easy if the first one was not.
+  if (ctx.firstToday) {
+    const first = ctx.firstToday.intensity;
+    if (plan.intensity === "hard") v.push("This is the second session of a double day, so it must not be hard.");
+    else if ((first === "hard" || first === "moderate") && plan.intensity === "moderate") {
+      v.push("The first session today was " + first + ", so the second session must be easy or recovery.");
     }
   }
 

@@ -67,7 +67,9 @@ export async function runGeneration(jobId: string, date: string): Promise<void> 
   try {
     const [day, settings, metrics, history] = await Promise.all([getDay(date), getSettings(), loadMetrics(date), listDays()]);
     if (!day?.checkin) throw new Error("No check-in for this date");
-    const { submitted_at: _, ...checkin } = day.checkin;
+    const { submitted_at: _, ...fullCheckin } = day.checkin;
+    // The check-in describes session 1; "second" (a double day) is handled after it.
+    const { second, ...checkin } = fullCheckin;
     const hard = hardDates(date, metrics, history);
     const thisWeek = settings.this_week && settings.this_week.until >= date ? settings.this_week : null;
     const from6 = addDays(date, -6);
@@ -103,6 +105,7 @@ export async function runGeneration(jobId: string, date: string): Promise<void> 
       hard_rule: HARD_RULE,
       previous_plans_last_14_days: pastPlans(history, date),
       checkin,
+      ...(second ? { double_day: { session: 1, of: 2, second_session_later_today: { minutes: second.minutes, locations: second.locations } } } : {}),
     };
 
     const cssText = metrics.thresholds?.swim.threshold ?? null;
@@ -147,6 +150,7 @@ export async function runGeneration(jobId: string, date: string): Promise<void> 
       attempts: result.attempts,
       input,
     };
+    let jobError = result.error;
     if (result.plan) {
       if (day.plan) day.previous_plans.push({ plan: day.plan, replaced_at: finishedAt });
       day.plan = result.plan;
@@ -154,8 +158,46 @@ export async function runGeneration(jobId: string, date: string): Promise<void> 
     } else {
       day.events.push({ at: finishedAt, type: "generate_failed", detail: result.error });
     }
+
+    if (result.plan && second) {
+      // Double day: the second session is written knowing the first one.
+      const first = result.plan;
+      const checkin2 = {
+        ...checkin,
+        minutes: second.minutes,
+        locations: second.locations,
+        pool_length: second.locations.includes("pool") ? (checkin.pool_length ?? null) : null,
+      };
+      const counted = (first.sport === "brick" ? ["bike", "run"] : [first.sport]).filter((x): x is "swim" | "bike" | "run" => x === "swim" || x === "bike" || x === "run");
+      const sessions2 = { ...sessionsLast6Days };
+      for (const x of counted) sessions2[x]++;
+      const input2 = {
+        ...input,
+        checkin: checkin2,
+        double_day: { session: 2, of: 2, first_session_today: { sport: first.sport, title: first.title, intensity: first.intensity, minutes: first.total_minutes } },
+      };
+      const ctx2 = { ...ctx, checkin: checkin2, firstToday: { sport: first.sport, intensity: first.intensity }, prefs: { ...ctx.prefs, sessionsLast6Days: sessions2 } };
+      let result2: GenerateResult;
+      if (usedSample || (isDemo() && !(await demoMayUseAi(date, day.events)))) {
+        result2 = { plan: demoSamplePlan(checkin2), error: null, attempts: [{ ok: true, error: null, raw: null }], answeredBy: "demo-sample", inputTokens: 0, outputTokens: 0 };
+      } else {
+        if (isDemo()) await addDemoUsage(date);
+        result2 = await generatePlan(input2, ctx2);
+      }
+      if (result2.plan) {
+        day.plan2 = result2.plan;
+        day.watch2 = null;
+        day.events.push({ at: now(), type: "generate", detail: `session 2, ${result2.attempts.length} attempt(s)` });
+      } else {
+        day.events.push({ at: now(), type: "generate_failed", detail: `Session 2: ${result2.error}` });
+        jobError = `Session 1 is ready, but session 2 could not be written: ${result2.error}`;
+      }
+    } else if (result.plan) {
+      day.plan2 = null; // a single-session day: drop a second session from an earlier version
+      day.watch2 = null;
+    }
     await putDay(day);
-    await putJob({ id: jobId, date, status: result.plan ? "done" : "error", error: result.error });
+    await putJob({ id: jobId, date, status: jobError ? "error" : "done", error: jobError });
   } catch (e) {
     console.error(e);
     await putJob({ id: jobId, date, status: "error", error: e instanceof Error ? e.message : String(e) });

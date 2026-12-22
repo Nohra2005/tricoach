@@ -18,6 +18,7 @@ function Outcome({ d }: { d: DayRecord }) {
 function DayRow({ d }: { d: DayRecord }) {
   const m = d.metrics?.today;
   const p = d.plan;
+  const p2 = d.plan2;
   return (
     <details className="panel hrow">
       <summary className="hsum">
@@ -29,10 +30,11 @@ function DayRow({ d }: { d: DayRecord }) {
           <strong>{p ? p.title : d.checkin ? "Check-in only, no session" : "No check-in"}</strong>
           <small>
             {p ? `${SPORT_NAME[p.sport]} · ${p.total_minutes} min · ${p.intensity}` : ""}
+            {p2 ? ` · then ${SPORT_NAME[p2.sport]}: ${p2.title}` : ""}
             {d.feedback?.rpe ? ` · RPE ${d.feedback.rpe}` : ""}
           </small>
         </span>
-        <span className="hdur num">{p ? `${p.total_minutes} min` : ""}</span>
+        <span className="hdur num">{p ? `${p.total_minutes + (p2?.total_minutes ?? 0)} min` : ""}</span>
         <span className="hint">{p ? <span className={`chip ${p.intensity === "hard" ? "hard" : p.intensity === "moderate" ? "warn" : ""}`}>{p.intensity}</span> : null}</span>
         <span className="hout">
           <Outcome d={d} />
@@ -44,10 +46,23 @@ function DayRow({ d }: { d: DayRecord }) {
           {p && p.steps.length > 0 && <WorkoutChart plan={p} thresholds={d.metrics?.thresholds ?? null} />}
           {p && (
             <div className="why" style={{ ["--sport" as string]: "var(--accent)" }}>
-              <strong>Why this session</strong>
+              <strong>{p2 ? "Session 1: why" : "Why this session"}</strong>
               {p.why}
               {d.previous_plans.length > 0 && <div className="small muted">Rewritten {d.previous_plans.length} time(s) that day.</div>}
             </div>
+          )}
+          {p2 && (
+            <>
+              <div className="label" style={{ marginTop: 8 }}>
+                Session 2 · {SPORT_NAME[p2.sport]} · {p2.total_minutes} min · {p2.intensity}
+              </div>
+              <div style={{ fontWeight: 700 }}>{p2.title}</div>
+              {p2.steps.length > 0 && <WorkoutChart plan={p2} thresholds={d.metrics?.thresholds ?? null} />}
+              <div className="why" style={{ ["--sport" as string]: "var(--accent)" }}>
+                <strong>Session 2: why</strong>
+                {p2.why}
+              </div>
+            </>
           )}
         </div>
         <div className="stack">
