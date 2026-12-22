@@ -1,8 +1,8 @@
 # TriCoach now runs on Cloudflare (wrangler.jsonc). This old Netlify address only forwards
 # visitors to the new one: Netlify publishes the redirect/ folder, with no build.
-# A build only runs when redirect/ or this file changes, because each Netlify deploy costs
+# A build only runs when the latest commit changes redirect/ or this file, because each Netlify deploy costs
 # free-plan credits; every other push is skipped.
 [build]
   command = "echo Redirect only, nothing to build"
   publish = "redirect"
-  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- redirect netlify.toml"
+  ignore = "git diff --quiet HEAD^ HEAD -- redirect netlify.toml"
