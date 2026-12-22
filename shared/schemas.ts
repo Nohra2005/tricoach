@@ -392,6 +392,9 @@ export const DayRecord = z.object({
   plan: StoredPlan.nullable(),
   // Sessions 2, 3... of a day with several sports (plan is session 1), and their watch records.
   plans_extra: z.array(StoredPlan).optional(),
+  // Sessions that could not be written within the rules. The athlete can write them anyway
+  // (load caps lifted) or skip them. sport is null on a single-sport day.
+  pending_sessions: z.array(z.object({ sport: z.string().nullable(), reasons: z.array(z.string()) })).optional(),
   watches_extra: z.array(WatchSend.nullable()).optional(),
   previous_plans: z.array(z.object({ plan: StoredPlan, replaced_at: z.string() })),
   feedback: z

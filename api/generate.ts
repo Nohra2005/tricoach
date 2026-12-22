@@ -8,20 +8,28 @@ import { DateStr } from "../shared/schemas";
 import { requireUser } from "./lib/auth";
 import { HttpError, handle, json, readJson } from "./lib/http";
 import { startJob } from "./lib/jobs";
-import { getDay, putJob } from "./lib/store";
+import { getDay, putDay, putJob } from "./lib/store";
 
-const Body = z.object({ date: DateStr });
+const Body = z.object({ date: DateStr, fill: z.boolean().optional(), skip: z.boolean().optional() });
 
 export default handle(async (req) => {
   const user = requireUser(req);
-  const { date } = Body.parse(await readJson(req));
+  const { date, fill, skip } = Body.parse(await readJson(req));
   const day = await getDay(date);
   if (!day?.checkin) throw new HttpError(409, "Submit today's check-in first");
+  if (skip) {
+    // The athlete chose not to write the pending sessions.
+    day.pending_sessions = [];
+    day.events.push({ at: new Date().toISOString(), type: "generate", detail: "Skipped the sessions that did not fit" });
+    await putDay(day);
+    return json({ jobId: null }, 200);
+  }
+  if (fill && !day.pending_sessions?.length) throw new HttpError(409, "There is nothing to write");
 
   const id = randomUUID();
   await putJob({ id, date, status: "queued", error: null });
   try {
-    await startJob({ jobId: id, date, userId: user.id });
+    await startJob({ jobId: id, date, userId: user.id, fill });
   } catch (e) {
     const message = `Could not start generation (${e instanceof Error ? e.message : String(e)})`;
     await putJob({ id, date, status: "error", error: message });

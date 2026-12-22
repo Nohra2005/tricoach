@@ -149,8 +149,9 @@ export const api = {
   today: (date: string) => call(TodayResponse, `/api/today?date=${date}`),
   checkin: (date: string, checkin: CheckIn) =>
     call(DayOnly, "/api/checkin", { method: "POST", body: JSON.stringify({ date, checkin }) }),
-  generate: (date: string) =>
-    call(z.object({ jobId: z.string() }), "/api/generate", { method: "POST", body: JSON.stringify({ date }) }),
+  generate: (date: string, fill = false) =>
+    call(z.object({ jobId: z.string() }), "/api/generate", { method: "POST", body: JSON.stringify({ date, ...(fill ? { fill: true } : {}) }) }),
+  skipPending: (date: string) => call(z.object({ jobId: z.null() }), "/api/generate", { method: "POST", body: JSON.stringify({ date, skip: true }) }),
   job: (id: string) => call(Job, `/api/job?id=${encodeURIComponent(id)}`),
   feedback: (date: string, feedback: Feedback) =>
     call(DayOnly.extend({ matchError: z.string().nullable() }), "/api/feedback", {

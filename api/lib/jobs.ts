@@ -5,6 +5,8 @@ export interface JobMessage {
   jobId: string;
   date: string;
   userId: string;
+  // Write only the sessions that are pending, with the load caps lifted.
+  fill?: boolean;
 }
 
 let send: ((m: JobMessage) => Promise<void>) | null = null;

@@ -70,7 +70,7 @@ function placeFor(sport: string, locations: readonly string[]): "pool" | "indoor
 // Runs one generation job for the current user (set by the caller with runAs).
 // The athlete ticks the sports they will do today; each gets its own session, written one
 // after another so each knows the earlier ones, with rules on balance and training load.
-export async function runGeneration(jobId: string, date: string): Promise<void> {
+export async function runGeneration(jobId: string, date: string, opts: { fill?: boolean } = {}): Promise<void> {
   await putJob({ id: jobId, date, status: "running", error: null });
   const started = Date.now();
   const startedAt = now();
@@ -96,7 +96,10 @@ export async function runGeneration(jobId: string, date: string): Promise<void> 
     const sports = sportsToday(checkin.locations, settings.strength);
     const several = sports.length >= 2;
     const twoHard = allowTwoHard(checkin);
-    const budget = loadBudget({ ctl: metrics.today.ctl, tsb: metrics.today.tsb, weekSoFar: last6Load, sessions: Math.max(1, sports.length), allowTwoHard: twoHard });
+    // "Write it anyway": the athlete lifted the load caps for the sessions that did not fit.
+    const fill = Boolean(opts.fill) && (day.pending_sessions?.length ?? 0) > 0;
+    const budget0 = loadBudget({ ctl: metrics.today.ctl, tsb: metrics.today.tsb, weekSoFar: last6Load, sessions: Math.max(1, sports.length), allowTwoHard: twoHard });
+    const budget = fill ? { ...budget0, dayCap: null, weekCap: null } : budget0;
 
     const input = {
       date,
@@ -154,9 +157,12 @@ export async function runGeneration(jobId: string, date: string): Promise<void> 
       },
     };
 
-    const todayList: (Plan["sport"] | null)[] = several ? sports : [null];
-    const plans: StoredPlan[] = [];
-    const earlier: { sport: string; intensity: Plan["intensity"]; minutes: number; title: string }[] = [];
+    const todayList: (Plan["sport"] | null)[] = fill ? (day.pending_sessions ?? []).map((x) => x.sport as Plan["sport"] | null) : several ? sports : [null];
+    // In fill mode the sessions that already worked stay as they are.
+    const kept: StoredPlan[] = fill && day.plan ? [day.plan, ...(day.plans_extra ?? [])] : [];
+    const plans: StoredPlan[] = [...kept];
+    const earlier: { sport: string; intensity: Plan["intensity"]; minutes: number; title: string }[] = kept.map((k) => ({ sport: k.sport, intensity: k.intensity, minutes: k.total_minutes, title: k.title }));
+    const pending: { sport: string | null; reasons: string[] }[] = [];
     const attempts: GenerateResult["attempts"] = [];
     let tokensIn = 0;
     let tokensOut = 0;
@@ -164,17 +170,21 @@ export async function runGeneration(jobId: string, date: string): Promise<void> 
     let usedSample = false;
     let jobError: string | null = null;
     const sessionSports = { ...sessionsLast6Days };
+    for (const k of kept) {
+      for (const x of (k.sport === "brick" ? ["bike", "run"] : [k.sport]) as string[]) if (x === "swim" || x === "bike" || x === "run") sessionSports[x]++;
+    }
 
     for (let i = 0; i < todayList.length; i++) {
       const mustBe = todayList[i];
       const remainingAfter = todayList.length - 1 - i;
       const minutesLeft = checkin.minutes - earlier.reduce((a, e) => a + e.minutes, 0) - 15 * remainingAfter;
-      const inputI = several
+      const inputI = several || fill
         ? {
             ...input,
             plan_for_today: {
-              sessions_planned: todayList.length,
-              this_session: i + 1,
+              sessions_planned: kept.length + todayList.length,
+              this_session: kept.length + i + 1,
+              ...(fill ? { athlete_override: "The athlete lifted the load caps for this session. Write it as asked, but keep it sensible." } : {}),
               must_be_sport: mustBe,
               sports_today: sports,
               allow_two_hard: twoHard,
@@ -194,7 +204,7 @@ export async function runGeneration(jobId: string, date: string): Promise<void> 
         // Public demo over its daily AI budget: a labelled fixed sample instead.
         usedSample = true;
         const where = mustBe ? [placeFor(mustBe, checkin.locations)] : checkin.locations;
-        result = { plan: demoSamplePlan({ ...checkin, locations: where }), error: null, attempts: [{ ok: true, error: null, raw: null }], answeredBy: "demo-sample", inputTokens: 0, outputTokens: 0 };
+        result = { plan: demoSamplePlan({ ...checkin, locations: where, minutes: Math.max(20, Math.floor(minutesLeft)) }), error: null, attempts: [{ ok: true, error: null, raw: null }], answeredBy: "demo-sample", inputTokens: 0, outputTokens: 0 };
       } else {
         if (isDemo()) await addDemoUsage(date);
         result = await generatePlan(inputI, ctxI);
@@ -213,7 +223,11 @@ export async function runGeneration(jobId: string, date: string): Promise<void> 
         day.events.push({ at: now(), type: "generate", detail: `${several ? `session ${i + 1} of ${todayList.length}, ` : ""}${result.attempts.length} attempt(s)` });
       } else {
         day.events.push({ at: now(), type: "generate_failed", detail: `${several ? `Session ${i + 1} (${mustBe}): ` : ""}${result.error}` });
-        jobError = i === 0 ? result.error : `${i} of ${todayList.length} sessions are ready, but the ${mustBe} session could not be written: ${result.error}`;
+        // Keep what worked. The sessions that did not fit wait for the athlete's decision.
+        const reasons = [...new Set(result.attempts.filter((a) => !a.ok && a.error).map((a) => String(a.error).replace(/^The plan broke these rules: /, "")))];
+        pending.push({ sport: mustBe, reasons: reasons.length ? reasons : [String(result.error)] });
+        for (const later of todayList.slice(i + 1)) pending.push({ sport: later, reasons: ["Not written yet, because the one before it did not fit."] });
+        if (plans.length === 0) jobError = result.error;
         break;
       }
     }
@@ -233,12 +247,19 @@ export async function runGeneration(jobId: string, date: string): Promise<void> 
       attempts,
       input,
     };
-    if (plans.length > 0) {
+    if (fill) {
+      // Keep the first sessions and their watch records; add the new ones.
+      day.plans_extra = plans.slice(1);
+      day.watches_extra = plans.slice(1).map((_, k) => day.watches_extra?.[k] ?? null);
+      const lifted = plans.slice(kept.length);
+      for (const x of lifted) x.warnings = [...x.warnings, "Written at your request with the load caps lifted. It is above your usual load limit, so keep it easy."];
+    } else if (plans.length > 0) {
       if (day.plan) day.previous_plans.push({ plan: day.plan, replaced_at: finishedAt });
       day.plan = plans[0];
       day.plans_extra = plans.slice(1);
       day.watches_extra = plans.slice(1).map(() => null);
     }
+    day.pending_sessions = pending;
     await putDay(day);
     await putJob({ id: jobId, date, status: jobError ? "error" : "done", error: jobError });
   } catch (e) {

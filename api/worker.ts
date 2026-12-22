@@ -59,9 +59,9 @@ export default {
   async queue(batch: { messages: Message[] }, env: Env): Promise<void> {
     setup(env);
     for (const msg of batch.messages) {
-      const { jobId, date, userId } = msg.body;
+      const { jobId, date, userId, fill } = msg.body;
       const user = userById(userId);
-      if (user) await runAs(user, () => runGeneration(jobId, date));
+      if (user) await runAs(user, () => runGeneration(jobId, date, { fill }));
       else console.error(`Job ${jobId}: account ${userId} no longer exists`);
       msg.ack();
     }
