@@ -1,7 +1,8 @@
-# TriCoach now runs on Cloudflare (wrangler.jsonc). The old Netlify site stays up as it
-# is, but must not rebuild: this repository no longer contains Netlify functions, and each
-# deploy costs free-plan credits. "exit 0" tells Netlify to skip every build.
+# TriCoach now runs on Cloudflare (wrangler.jsonc). This old Netlify address only forwards
+# visitors to the new one: Netlify publishes the redirect/ folder, with no build.
+# A build only runs when redirect/ or this file changes, because each Netlify deploy costs
+# free-plan credits; every other push is skipped.
 [build]
-  command = "npm run build"
-  publish = "dist"
-  ignore = "exit 0"
+  command = "echo Redirect only, nothing to build"
+  publish = "redirect"
+  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- redirect netlify.toml"
