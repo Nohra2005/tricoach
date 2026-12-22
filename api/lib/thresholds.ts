@@ -64,9 +64,17 @@ function powerZones(s: SportSettings | null, ftp: number): string[] {
 }
 
 // pace_zones are % of threshold speed; a higher % is faster.
+// Swim zones from CSS (the pace a swimmer can hold for about 1500 m), as % of CSS speed.
+// Swimming speeds sit much closer together than running speeds, so the bands are narrow:
+// with a CSS of 2:00/100m, endurance is about 2:08 to 2:18 and the sprint zone is faster
+// than 1:52. These are conventions, not measurements; the CSS itself is measured.
+export const SWIM_PACE_ZONES = [87, 94, 98, 102, 107, 999];
+const SWIM_NAMES = ["Recovery", "Endurance", "Tempo", "Threshold", "VO2", "Sprint"];
+
 function paceZones(s: SportSettings | null, sport: "swim" | "run", thresholdSecs: number): string[] {
-  const zones = s && s.pace_zones.length ? s.pace_zones : sport === "run" ? RUN_PACE_ZONES : [];
-  const names = s && s.pace_zones.length ? s.pace_zone_names : [];
+  const own = sport === "run" && s && s.pace_zones.length > 0;
+  const zones = own ? s!.pace_zones : sport === "run" ? RUN_PACE_ZONES : SWIM_PACE_ZONES;
+  const names = own ? s!.pace_zone_names : sport === "swim" ? SWIM_NAMES : [];
   const { unit } = PER[sport];
   const pace = (pct: number) => fmtSecs(thresholdSecs / (pct / 100));
   return zones.map((upper, i) => {

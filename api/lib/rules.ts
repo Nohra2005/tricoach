@@ -20,6 +20,8 @@ export interface RuleContext {
   hardDates: string[]; // days before today that counted as hard
   maxHardPerWeek: number;
   // From Settings > Preferences (optional so older callers and tests still work)
+  // The athlete's measured CSS in seconds per 100 m, when there is one
+  swimCssSecs?: number | null;
   prefs?: {
     strength: boolean;
     maxSessions: { swim: number | null; bike: number | null; run: number | null };
@@ -128,6 +130,26 @@ export function checkPlan(plan: Plan, ctx: RuleContext): string[] {
       const text = [plan.title, plan.why, plan.easier_option, ...plan.warnings, ...plan.steps.flatMap((s) => [s.label, s.target, s.notes ?? ""])].join(" ");
       if (/bilateral|both sides|every (3|three|5|five) strokes|alternate (breathing|sides)/i.test(text)) {
         v.push("The athlete keeps one-sided breathing: never ask for bilateral or alternate-side breathing, in any set.");
+      }
+    }
+  }
+
+  // Swim paces must come from the CSS-based zones: not faster than the sprint zone starts
+  // (about 107% of CSS speed) and not slower than recovery pace (about 80%).
+  const css = ctx.swimCssSecs;
+  if (css && (plan.sport === "swim" || plan.sport === "brick")) {
+    const fastest = css / 1.12;
+    const slowest = css / 0.78;
+    for (const st of plan.steps) {
+      const t = st.target_spec;
+      if (t?.kind !== "pace" || t.low === null || t.high === null) continue;
+      if (st.label && /run/i.test(st.label) && plan.sport === "brick") continue;
+      if (t.low < fastest || t.high > slowest) {
+        const f = (x: number) => `${Math.floor(x / 60)}:${String(Math.round(x % 60)).padStart(2, "0")}`;
+        v.push(
+          `Swim pace ${f(t.low)} to ${f(t.high)}/100m is outside what fits the athlete's CSS of ${f(css)}/100m. Use paces from the swim zones in athlete_thresholds_and_zones.swim.work_zones (between ${f(fastest)} and ${f(slowest)}/100m).`,
+        );
+        break;
       }
     }
   }

@@ -8,6 +8,7 @@ import { isDemo } from "./auth";
 import { demoSamplePlan } from "./demo";
 import { addDemoUsage, demoUsageToday } from "./store";
 import { PROMPT_VERSION } from "./coach-prompt";
+import { parsePace } from "./thresholds";
 import { HARD_RULE } from "./intervals";
 import { getDay, getSettings, listDays, now, putDay, putJob } from "./store";
 
@@ -84,11 +85,13 @@ export async function runGeneration(jobId: string, date: string): Promise<void> 
       checkin,
     };
 
+    const cssText = metrics.thresholds?.swim.threshold ?? null;
     const ctx = {
       date,
       checkin,
       hardDates: hard,
       maxHardPerWeek: settings.max_hard_per_week,
+      swimCssSecs: cssText ? parsePace(cssText) : null,
       prefs: {
         strength: settings.strength,
         maxSessions: settings.max_sessions,
