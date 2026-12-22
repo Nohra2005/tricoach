@@ -128,3 +128,28 @@ describe("groq json_validate_failed", () => {
     expect(other.calls).toBe(1);
   });
 });
+
+describe("groq request too large", () => {
+  it("retries with a smaller answer when Groq answers 413", async () => {
+    const { groq } = await import("../api/lib/providers/groq");
+    process.env.GROQ_API_KEY = "test";
+    const sent: { max: number; effort: string }[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (_u: unknown, init?: { body?: string }) => {
+      const b = JSON.parse(init!.body!);
+      sent.push({ max: b.max_completion_tokens, effort: b.reasoning_effort });
+      return sent.length === 1
+        ? new Response(JSON.stringify({ error: { message: "Request too large ... tokens per minute", code: "rate_limit_exceeded" } }), { status: 413 })
+        : new Response(JSON.stringify({ model: "m", choices: [{ finish_reason: "stop", message: { content: "{}" } }] }), { status: 200 });
+    }) as typeof fetch;
+    try {
+      const a = await groq.ask("s", "u");
+      expect(a.raw).toBe("{}");
+      expect(sent[0].effort).toBe("medium");
+      expect(sent[1].max).toBeLessThan(sent[0].max);
+      expect(sent[1].effort).toBe("low");
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+});

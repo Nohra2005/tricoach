@@ -1,6 +1,6 @@
 // One generation job: gathers the data, calls the model, validates, and stores the day
 // record and job status. /api/generate puts the job on a queue; worker.ts runs it.
-import type { DayRecord } from "../../shared/schemas";
+import type { DayRecord, Metrics } from "../../shared/schemas";
 import { addDays, weekday } from "./dates";
 import { hardDates, loadMetrics } from "./data";
 import { generatePlan, provider, type GenerateResult } from "./generator";
@@ -11,6 +11,25 @@ import { PROMPT_VERSION } from "./coach-prompt";
 import { parsePace } from "./thresholds";
 import { HARD_RULE } from "./intervals";
 import { getDay, getSettings, listDays, now, putDay, putJob } from "./store";
+
+// What the model needs from the thresholds, once: each sport's threshold and its zone table,
+// and one set of heart rate zones (the full object repeats them for every sport).
+function slimThresholds(t: Metrics["thresholds"] | null | undefined) {
+  if (!t) return null;
+  const sport = (s: NonNullable<Metrics["thresholds"]>["bike"]) =>
+    dropNulls({
+      threshold: s.threshold,
+      basis: s.threshold_basis,
+      missing: s.missing,
+      work_zones: s.work_zones.length ? s.work_zones : null,
+    });
+  return {
+    bike: sport(t.bike),
+    run: sport(t.run),
+    swim: sport(t.swim),
+    heart: t.heart ? dropNulls({ max_hr: t.heart.max_hr, zones: t.heart.zones.length ? t.heart.zones : null }) : null,
+  };
+}
 
 // Null fields carry no information for the model and cost tokens.
 function dropNulls<T extends object>(o: T): Partial<T> {
@@ -74,9 +93,10 @@ export async function runGeneration(jobId: string, date: string): Promise<void> 
         latest_values_if_today_missing: metrics.latest ?? null,
         form_note: "tsb = ctl - atl (fitness minus fatigue); negative means fatigued",
       },
-      athlete_thresholds_and_zones: metrics.thresholds ?? null,
+      athlete_thresholds_and_zones: slimThresholds(metrics.thresholds),
       typical_last_6_weeks: metrics.typical ?? null,
-      run_pace_at_heart_rate: metrics.run_pace_at_hr ?? null,
+      // Only the sentences: "Z2 Easy, 136 to 150 bpm: about 5:58 to 5:46/km"
+      run_pace_at_heart_rate: metrics.run_pace_at_hr ? { runs: metrics.run_pace_at_hr.runs, zones: metrics.run_pace_at_hr.zones.map((z) => z.text) } : null,
       last_7_days_by_sport: metrics.last7,
       sessions_last_14_days: metrics.activities14.map(({ id: _id, start_local: _s, ...a }) => dropNulls(a)),
       hard_days_last_14: hard,

@@ -8,7 +8,10 @@ import { ProviderError, type Provider, type ProviderAnswer } from "./types";
 export const GROQ_DEFAULT_MODEL = "openai/gpt-oss-120b";
 // GROQ_BASE_URL is only for local testing against scripts/mock-apis.mjs.
 const BASE = () => process.env.GROQ_BASE_URL || "https://api.groq.com/openai/v1";
-const MAX_COMPLETION_TOKENS = 3000;
+// Groq counts the room reserved for the answer against the free tier's per-request limit
+// (8000 tokens), so this is kept modest; a "request too large" error retries with less.
+const MAX_COMPLETION_TOKENS = 2600;
+const SMALL_COMPLETION_TOKENS = 1500;
 
 function key(): string {
   const k = process.env.GROQ_API_KEY;
@@ -94,30 +97,35 @@ export const groq: Provider = {
   model: groqModel,
 
   async ask(system: string, user: string): Promise<ProviderAnswer> {
-    const data = CompletionSchema.parse(
-      await post(
-        "/chat/completions",
-        {
-          model: groqModel(),
-          messages: [
-            { role: "system", content: system },
-            { role: "user", content: user },
-          ],
-          max_completion_tokens: MAX_COMPLETION_TOKENS,
-          reasoning_effort: "medium",
-          response_format: {
-            type: "json_schema",
-            json_schema: { name: "training_plan", strict: true, schema: PLAN_SCHEMA },
-          },
-        },
-        120_000,
-      ),
-    );
+    const body = (maxTokens: number, effort: "low" | "medium") => ({
+      model: groqModel(),
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: user },
+      ],
+      max_completion_tokens: maxTokens,
+      reasoning_effort: effort,
+      response_format: {
+        type: "json_schema",
+        json_schema: { name: "training_plan", strict: true, schema: PLAN_SCHEMA },
+      },
+    });
+    let limit = MAX_COMPLETION_TOKENS;
+    let raw: unknown;
+    try {
+      raw = await post("/chat/completions", body(limit, "medium"), 120_000);
+    } catch (e) {
+      // HTTP 413 "request too large" is Groq's per-request token limit: try again with a
+      // smaller room for the answer and less reasoning, which is enough for one session.
+      if (!(e instanceof ProviderError) || !e.message.includes("HTTP 413")) throw e;
+      limit = SMALL_COMPLETION_TOKENS;
+      raw = await post("/chat/completions", body(limit, "low"), 120_000);
+    }
+    const data = CompletionSchema.parse(raw);
     const choice = data.choices[0];
     return {
       raw: choice.message.content,
-      stopProblem:
-        choice.finish_reason === "length" ? `The answer was cut off at ${MAX_COMPLETION_TOKENS} tokens.` : null,
+      stopProblem: choice.finish_reason === "length" ? `The answer was cut off at ${limit} tokens.` : null,
       answeredBy: data.model,
       inputTokens: data.usage?.prompt_tokens ?? 0,
       outputTokens: data.usage?.completion_tokens ?? 0,
