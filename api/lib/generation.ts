@@ -9,7 +9,7 @@ import { demoSamplePlan } from "./demo";
 import { addDemoUsage, demoUsageToday } from "./store";
 import { PROMPT_VERSION } from "./coach-prompt";
 import { parsePace } from "./thresholds";
-import { allowTwoHard, estimateLoad, loadBudget, sportsToday } from "./load";
+import { allowTwoHard, estimateLoad, explainViolation, loadBudget, sportsToday } from "./load";
 import { HARD_RULE } from "./intervals";
 import { getDay, getSettings, listDays, now, putDay, putJob } from "./store";
 
@@ -162,7 +162,7 @@ export async function runGeneration(jobId: string, date: string, opts: { fill?: 
     const kept: StoredPlan[] = fill && day.plan ? [day.plan, ...(day.plans_extra ?? [])] : [];
     const plans: StoredPlan[] = [...kept];
     const earlier: { sport: string; intensity: Plan["intensity"]; minutes: number; title: string }[] = kept.map((k) => ({ sport: k.sport, intensity: k.intensity, minutes: k.total_minutes, title: k.title }));
-    const pending: { sport: string | null; reasons: string[] }[] = [];
+    const pending: { sport: string | null; reasons: string[]; can_lift?: boolean }[] = [];
     const attempts: GenerateResult["attempts"] = [];
     let tokensIn = 0;
     let tokensOut = 0;
@@ -224,8 +224,9 @@ export async function runGeneration(jobId: string, date: string, opts: { fill?: 
       } else {
         day.events.push({ at: now(), type: "generate_failed", detail: `${several ? `Session ${i + 1} (${mustBe}): ` : ""}${result.error}` });
         // Keep what worked. The sessions that did not fit wait for the athlete's decision.
-        const reasons = [...new Set(result.attempts.filter((a) => !a.ok && a.error).map((a) => String(a.error).replace(/^The plan broke these rules: /, "")))];
-        pending.push({ sport: mustBe, reasons: reasons.length ? reasons : [String(result.error)] });
+        const raw = result.attempts.filter((a) => !a.ok && a.error).flatMap((a) => String(a.error).replace(/^The plan broke these rules: /, "").split(/(?<=\.) (?=[A-Z])/));
+        const why = [...new Map((raw.length ? raw : [String(result.error)]).map((r) => [explainViolation(r).text, explainViolation(r)])).values()];
+        pending.push({ sport: mustBe, reasons: why.map((w) => w.text), can_lift: why.some((w) => w.lift) });
         for (const later of todayList.slice(i + 1)) pending.push({ sport: later, reasons: ["Not written yet, because the one before it did not fit."] });
         if (plans.length === 0) jobError = result.error;
         break;

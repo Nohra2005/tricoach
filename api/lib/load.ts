@@ -73,3 +73,33 @@ export function sportsToday(locations: readonly Location[], strengthOn: boolean)
 export function allowTwoHard(c: Pick<CheckIn, "allow_two_hard">): boolean {
   return c.allow_two_hard === true;
 }
+
+// Rule messages are written for the model. This turns one into a sentence for the athlete.
+// `lift` is true when lifting the load caps would let the session through.
+export function explainViolation(raw: string): { text: string; lift: boolean } {
+  let m: RegExpMatchArray | null;
+  if ((m = raw.match(/reach a load of (\d+), above the weekly cap of (\d+)/))) {
+    return { text: `This week is already heavy. This session would take your training load to ${m[1]}, above your usual weekly limit of ${m[2]}.`, lift: true };
+  }
+  if (/today's cap of (\d+)/.test(raw)) {
+    const cap = raw.match(/today's cap of (\d+)/)![1];
+    return { text: `Today is already full. With the other sessions, this one would go over your daily limit (load ${cap}).`, lift: true };
+  }
+  if ((m = raw.match(/at most (\d+) minutes/))) {
+    return { text: `There isn't enough time left today: only ${m[1]} minutes remain for this session after the others.`, lift: false };
+  }
+  if (/Only one session of the day may be moderate or hard/.test(raw)) {
+    return { text: "Another session today is already moderate or hard, and you didn't ask for a double hard day.", lift: false };
+  }
+  if (/Yesterday was a hard day/.test(raw)) return { text: "Yesterday was a hard day, so today can't be hard.", lift: false };
+  if ((m = raw.match(/already (\d+) hard days in the last 7 days; the limit is (\d+)/))) {
+    return { text: `You already had ${m[1]} hard days this week, and your limit is ${m[2]}.`, lift: false };
+  }
+  if ((m = raw.match(/That would be (\d+) (\w+) sessions in 7 days; the athlete's limit is (\d+)/))) {
+    return { text: `That would be ${m[1]} ${m[2]} sessions in 7 days, and your limit is ${m[3]}.`, lift: false };
+  }
+  if ((m = raw.match(/can't do (\w+) this week/))) return { text: `You marked ${m[1]} as off this week.`, lift: false };
+  if (/pain or illness/.test(raw)) return { text: "You reported pain or illness, so only rest or a recovery session is allowed.", lift: false };
+  if (/Intensity "rest"/.test(raw)) return { text: "TriCoach could not find a short enough session that fits your limits.", lift: true };
+  return { text: raw, lift: false };
+}

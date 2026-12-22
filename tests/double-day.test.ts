@@ -3,7 +3,7 @@ import { CheckIn, DayRecord, type Plan } from "../shared/schemas";
 import { checkPlan } from "../api/lib/rules";
 import { emptyDay } from "../api/lib/store";
 import { toCsv } from "../api/lib/export";
-import { estimateLoad, loadBudget, sportsToday } from "../api/lib/load";
+import { estimateLoad, explainViolation, loadBudget, sportsToday } from "../api/lib/load";
 
 const base: CheckIn = { energy: 4, soreness: 2, minutes: 120, locations: ["pool", "run"], pain: null, pool_length: 25 };
 
@@ -104,5 +104,18 @@ describe("day record and export", () => {
     const csv = toCsv([DayRecord.parse(full)]);
     expect(csv.split("\r\n")[0]).toContain("extra_sessions");
     expect(csv).toContain("Evening swim");
+  });
+});
+
+describe("reasons shown to the athlete", () => {
+  it("turns rule messages into plain sentences and says whether lifting the caps helps", () => {
+    const week = explainViolation("The week would reach a load of 510, above the weekly cap of 490 (1.4 x a typical week for this athlete). Make this session shorter or easier.");
+    expect(week.text).toBe("This week is already heavy. This session would take your training load to 510, above your usual weekly limit of 490.");
+    expect(week.lift).toBe(true);
+    const time = explainViolation("This session may use at most 35 minutes: 120 are available today");
+    expect(time.text).toContain("only 35 minutes remain");
+    expect(time.lift).toBe(false);
+    expect(explainViolation('Intensity "rest" is only for sport "rest" or "mobility".').lift).toBe(true);
+    expect(explainViolation("something unknown").text).toBe("something unknown");
   });
 });

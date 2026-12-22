@@ -332,29 +332,34 @@ export function Today() {
                     {(day.plans_extra ?? []).map((_, i) => (
                       <SessionPanel key={i} which={i + 2} day={day} metrics={m} offline={!!offlineSince} sending={sending} onSend={() => sendToWatch(i + 2)} />
                     ))}
-                    {(day.pending_sessions ?? []).length > 0 && (
+                    {(day.pending_sessions ?? []).length > 0 && (() => {
+                      const names = (day.pending_sessions ?? []).map((x) => (x.sport ? (SPORT_NAME[x.sport] ?? x.sport).toLowerCase() : "the session")).join(" and ");
+                      return (
                       <section className="panel lift" role="alert" style={{ borderColor: "var(--warn)" }}>
-                        <span className="label">Needs your decision</span>
+                        <span className="label" style={{ color: "var(--warn)" }}>Needs your decision</span>
                         <p style={{ fontWeight: 700, fontSize: 17, marginTop: 6 }}>
-                          {(day.pending_sessions ?? []).length === 1 ? "One session" : `${(day.pending_sessions ?? []).length} sessions`} did not fit your limits:{" "}
-                          {(day.pending_sessions ?? []).map((x) => (x.sport ? SPORT_NAME[x.sport] ?? x.sport : "today's session")).join(", ")}
+                          Your {names} session{(day.pending_sessions ?? []).length > 1 ? "s" : ""} did not fit
                         </p>
                         <ul className="small" style={{ margin: "8px 0 14px", paddingLeft: 18 }}>
                           {(day.pending_sessions ?? []).flatMap((x, i) => x.reasons.map((r, k) => <li key={`${i}-${k}`}>{r}</li>))}
                         </ul>
                         <div className="btn-row">
                           <button type="button" className="primary" disabled={!!offlineSince} onClick={() => generate(true)}>
-                            {(day.pending_sessions ?? []).some((x) => x.reasons.some((r) => /cap/i.test(r))) ? "Write it anyway" : "Try again"}
+                            {(day.pending_sessions ?? []).some((x) => x.can_lift) ? `Write ${names} anyway` : "Try again"}
                           </button>
                           <button type="button" onClick={skipPending}>
-                            Skip {(day.pending_sessions ?? []).length === 1 ? "it" : "them"}
+                            Skip {names}
                           </button>
                         </div>
                         <p className="small muted" style={{ marginTop: 10 }}>
-                          Writing it anyway lifts the daily and weekly load caps for that session only. The other sessions stay as they are.
+                          {(day.pending_sessions ?? []).some((x) => x.can_lift)
+                            ? "Writing it anyway lifts your daily and weekly load limits for that session only, and it will be marked as above your limit. "
+                            : "Trying again rewrites only the missing session. "}
+                          Skipping keeps the other sessions. You can change your mind later with "Change check-in".
                         </p>
                       </section>
-                    )}
+                      );
+                    })()}
                     {day.feedback ? (
                       <section className="panel lift">
                         <span className="label">Your feedback</span>
