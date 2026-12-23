@@ -2,7 +2,7 @@
 // second plan also fails, the user sees the error instead of a plan.
 import type { CheckIn, Location, Plan } from "../../shared/schemas";
 import { addDays } from "./dates";
-import { RESERVE_LOAD, RESERVE_MINUTES, estimateLoad, type Intensity, type LoadBudget } from "./load";
+import { RESERVE_MINUTES, estimateLoad, type Intensity, type LoadBudget } from "./load";
 
 const NEEDS: Record<Plan["sport"], Location[][]> = {
   // each inner array is "one of"; all inner arrays must be satisfied
@@ -48,6 +48,20 @@ export function stepMinutes(plan: Plan): number | null {
     total += s.minutes * (s.reps ?? 1);
   }
   return total;
+}
+
+// Load limits are not rules the model must pass: the session is written, and the athlete
+// is asked whether to keep it. Returns the question, or null when within the limits.
+export function overLimit(plan: Plan, ctx: RuleContext): string | null {
+  const day = ctx.day;
+  if (!day) return null;
+  const used = day.earlier.reduce((a, e) => a + estimateLoad(e.minutes, e.intensity), 0);
+  const load = estimateLoad(plan.total_minutes, plan.intensity);
+  const b = day.budget;
+  const over: string[] = [];
+  if (b.dayCap !== null && load > 0 && used + load > b.dayCap) over.push(`today's load to ${used + load} (your usual daily limit is ${b.dayCap})`);
+  if (b.weekCap !== null && load > 0 && b.weekSoFar + used + load > b.weekCap) over.push(`this week's load to ${b.weekSoFar + used + load} (your usual weekly limit is ${b.weekCap})`);
+  return over.length ? `This session takes ${over.join(" and ")}. Do you want it?` : null;
 }
 
 export function checkPlan(plan: Plan, ctx: RuleContext): string[] {
@@ -151,7 +165,7 @@ export function checkPlan(plan: Plan, ctx: RuleContext): string[] {
     }
   }
 
-  // A day with several sports: one session per ticked sport, balanced, inside the load caps.
+  // A day with several sports: one session per ticked sport, balanced.
   if (day) {
     if (day.mustBeSport) {
       const ok = plan.sport === day.mustBeSport || (day.mustBeSport === "strength" && plan.sport === "mobility");
@@ -165,21 +179,6 @@ export function checkPlan(plan: Plan, ctx: RuleContext): string[] {
     }
     if (day.allowTwoHard && plan.intensity === "hard" && hardBefore >= 2) v.push("No more than two hard sessions in one day.");
 
-    const used = day.earlier.reduce((a, e) => a + estimateLoad(e.minutes, e.intensity), 0);
-    const load = estimateLoad(plan.total_minutes, plan.intensity);
-    const b = day.budget;
-    if (b.dayCap !== null) {
-      const room = b.dayCap - used - RESERVE_LOAD * day.remainingAfter;
-      if (load > room) {
-        v.push(
-          `Estimated load ${load} (minutes / 60 x IF squared x 100) is more than the ${Math.max(0, room)} left of today's cap of ${b.dayCap}` +
-            ` (${day.earlier.length > 0 ? `${used} used by earlier sessions, ` : ""}cap = ${b.tired ? "0.8 x " : ""}${(b.dayCap / (b.ctl ?? 1)).toFixed(1)} x the athlete's fitness of ${Math.round(b.ctl ?? 0)}). Make this session shorter or easier.`,
-        );
-      }
-    }
-    if (b.weekCap !== null && b.weekSoFar + used + load > b.weekCap) {
-      v.push(`The week would reach a load of ${b.weekSoFar + used + load}, above the weekly cap of ${b.weekCap} (1.4 x a typical week for this athlete). Make this session shorter or easier.`);
-    }
   }
 
   // Swim paces must come from the CSS-based zones: not faster than the sprint zone starts

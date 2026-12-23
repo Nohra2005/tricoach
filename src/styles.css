@@ -1437,3 +1437,7 @@ main.signin {
     height: 220px;
   }
 }
+
+/* A session over a load limit asks before it counts. */
+.hero > .callout.decide { margin: 0 clamp(20px, 4vw, 40px) 16px; }
+.callout.decide p { margin: 6px 0 12px; }

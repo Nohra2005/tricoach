@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CheckIn, DayRecord, type Plan } from "../shared/schemas";
-import { checkPlan } from "../api/lib/rules";
+import { checkPlan, overLimit } from "../api/lib/rules";
+import { clampTargets } from "../api/lib/generator";
 import { emptyDay } from "../api/lib/store";
 import { toCsv } from "../api/lib/export";
 import { estimateLoad, explainViolation, loadBudget, sportsToday } from "../api/lib/load";
@@ -82,13 +83,14 @@ describe("rules for a day with several sports", () => {
     const v = checkPlan(plan("swim", "easy", 115), ctx([], { mustBeSport: "swim", remainingAfter: 1 })).join(" ");
     expect(v).toContain("at most 105 minutes");
   });
-  it("stops a day that is too heavy for this athlete's fitness", () => {
-    const v = checkPlan(plan("run", "hard", 100), ctx([{ sport: "swim", intensity: "easy", minutes: 45 }], { allowTwoHard: true })).join(" ");
-    expect(v).toContain("today's cap");
-  });
-  it("stops a week that is already full", () => {
-    const full = loadBudget({ ctl: 50, tsb: 0, weekSoFar: 460, sessions: 2, allowTwoHard: false });
-    expect(checkPlan(plan("run", "easy", 60), ctx([], { budget: full })).join(" ")).toContain("weekly cap");
+  it("asks, rather than refuses, when a day or week goes over the load limit", () => {
+    const heavy = ctx([{ sport: "swim", intensity: "easy", minutes: 45 }], { allowTwoHard: true });
+    expect(checkPlan(plan("run", "hard", 70), heavy)).toEqual([]);
+    expect(overLimit(plan("run", "hard", 70), heavy)).toContain("daily limit");
+    const full = ctx([], { budget: loadBudget({ ctl: 50, tsb: 0, weekSoFar: 460, sessions: 2, allowTwoHard: false }) });
+    expect(checkPlan(plan("run", "easy", 60), full)).toEqual([]);
+    expect(overLimit(plan("run", "easy", 60), full)).toBe("This session takes this week's load to 506 (your usual weekly limit is 490). Do you want it?");
+    expect(overLimit(plan("run", "easy", 30), ctx([]))).toBeNull();
   });
   it("changes nothing on an ordinary one-sport day", () => {
     expect(checkPlan(plan("run", "hard", 60), { date: "2026-12-22", checkin: { ...base, locations: ["run"] }, hardDates: [], maxHardPerWeek: 3 })).toEqual([]);
@@ -108,14 +110,17 @@ describe("day record and export", () => {
 });
 
 describe("reasons shown to the athlete", () => {
-  it("turns rule messages into plain sentences and says whether lifting the caps helps", () => {
-    const week = explainViolation("The week would reach a load of 510, above the weekly cap of 490 (1.4 x a typical week for this athlete). Make this session shorter or easier.");
-    expect(week.text).toBe("This week is already heavy. This session would take your training load to 510, above your usual weekly limit of 490.");
-    expect(week.lift).toBe(true);
-    const time = explainViolation("This session may use at most 35 minutes: 120 are available today");
-    expect(time.text).toContain("only 35 minutes remain");
-    expect(time.lift).toBe(false);
-    expect(explainViolation('Intensity "rest" is only for sport "rest" or "mobility".').lift).toBe(true);
-    expect(explainViolation("something unknown").text).toBe("something unknown");
+  it("turns rule messages into plain sentences", () => {
+    expect(explainViolation("This session may use at most 35 minutes: 120 are available today")).toContain("only 35 minutes remain");
+    expect(explainViolation("Yesterday was a hard day; no hard session on consecutive days.")).toBe("Yesterday was a hard day, so today can't be hard.");
+    expect(explainViolation("Step 1 has neither minutes nor distance_m.")).toBe("The AI could not write a usable session this time.");
+  });
+});
+
+describe("targets just outside their range", () => {
+  it("are corrected instead of failing the session", () => {
+    const p = plan("bike", "recovery", 20);
+    p.steps[0].target_spec = { kind: "power_pct_ftp", low: 0, high: 25 };
+    expect(clampTargets(p).steps[0].target_spec).toEqual({ kind: "power_pct_ftp", low: 30, high: 30 });
   });
 });

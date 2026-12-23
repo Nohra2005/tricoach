@@ -180,6 +180,16 @@ export function Today() {
     void refresh();
   }, [refresh]);
 
+  async function decide(session: number, keep: boolean) {
+    setError(null);
+    try {
+      await api.decideSession(date, session, keep);
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
   async function skipPending() {
     setError(null);
     try {
@@ -203,6 +213,36 @@ export function Today() {
     } finally {
       setGenerating(null);
     }
+  }
+
+  function pendingCard(d: DayRecord) {
+    const missing = d.pending_sessions ?? [];
+    if (missing.length === 0) return null;
+    const names = missing.map((x) => (x.sport ? (SPORT_NAME[x.sport] ?? x.sport).toLowerCase() : "training")).join(" and ");
+    return (
+      <section className="panel lift" role="alert" style={{ borderColor: "var(--warn)" }}>
+        <span className="label" style={{ color: "var(--warn)" }}>Needs your decision</span>
+        <p style={{ fontWeight: 700, fontSize: 17, marginTop: 6 }}>
+          Your {names} session{missing.length > 1 ? "s were" : " was"} not written
+        </p>
+        <ul className="small" style={{ margin: "8px 0 14px", paddingLeft: 18 }}>
+          {[...new Set(missing.flatMap((x) => x.reasons))].map((r) => (
+            <li key={r}>{r}</li>
+          ))}
+        </ul>
+        <div className="btn-row">
+          <button type="button" className="primary" disabled={!!offlineSince} onClick={() => generate(true)}>
+            Try again
+          </button>
+          <button type="button" onClick={skipPending}>
+            Skip {names}
+          </button>
+        </div>
+        <p className="small muted" style={{ marginTop: 10 }}>
+          Trying again writes only what is missing. You can also change your check-in.
+        </p>
+      </section>
+    );
   }
 
   async function submitCheckin(c: CheckIn) {
@@ -328,38 +368,11 @@ export function Today() {
                   </section>
                 ) : day.plan && !editCheckin ? (
                   <>
-                    <SessionPanel day={day} metrics={m} offline={!!offlineSince} sending={sending} onSend={() => sendToWatch(1)} />
+                    <SessionPanel day={day} metrics={m} offline={!!offlineSince} sending={sending} onSend={() => sendToWatch(1)} onDecide={(keep) => decide(1, keep)} />
                     {(day.plans_extra ?? []).map((_, i) => (
-                      <SessionPanel key={i} which={i + 2} day={day} metrics={m} offline={!!offlineSince} sending={sending} onSend={() => sendToWatch(i + 2)} />
+                      <SessionPanel key={i} which={i + 2} day={day} metrics={m} offline={!!offlineSince} sending={sending} onSend={() => sendToWatch(i + 2)} onDecide={(keep) => decide(i + 2, keep)} />
                     ))}
-                    {(day.pending_sessions ?? []).length > 0 && (() => {
-                      const names = (day.pending_sessions ?? []).map((x) => (x.sport ? (SPORT_NAME[x.sport] ?? x.sport).toLowerCase() : "the session")).join(" and ");
-                      return (
-                      <section className="panel lift" role="alert" style={{ borderColor: "var(--warn)" }}>
-                        <span className="label" style={{ color: "var(--warn)" }}>Needs your decision</span>
-                        <p style={{ fontWeight: 700, fontSize: 17, marginTop: 6 }}>
-                          Your {names} session{(day.pending_sessions ?? []).length > 1 ? "s" : ""} did not fit
-                        </p>
-                        <ul className="small" style={{ margin: "8px 0 14px", paddingLeft: 18 }}>
-                          {(day.pending_sessions ?? []).flatMap((x, i) => x.reasons.map((r, k) => <li key={`${i}-${k}`}>{r}</li>))}
-                        </ul>
-                        <div className="btn-row">
-                          <button type="button" className="primary" disabled={!!offlineSince} onClick={() => generate(true)}>
-                            {(day.pending_sessions ?? []).some((x) => x.can_lift) ? `Write ${names} anyway` : "Try again"}
-                          </button>
-                          <button type="button" onClick={skipPending}>
-                            Skip {names}
-                          </button>
-                        </div>
-                        <p className="small muted" style={{ marginTop: 10 }}>
-                          {(day.pending_sessions ?? []).some((x) => x.can_lift)
-                            ? "Writing it anyway lifts your daily and weekly load limits for that session only, and it will be marked as above your limit. "
-                            : "Trying again rewrites only the missing session. "}
-                          Skipping keeps the other sessions. You can change your mind later with "Change check-in".
-                        </p>
-                      </section>
-                      );
-                    })()}
+                    {pendingCard(day)}
                     {day.feedback ? (
                       <section className="panel lift">
                         <span className="label">Your feedback</span>
@@ -396,7 +409,8 @@ export function Today() {
                 ) : day.checkin && !editCheckin ? (
                   <section className="panel">
                     <span className="label">Check-in saved</span>
-                    {lastGenerationError(day) && lastGenerationError(day) !== error && <ErrorBox message={`Last attempt failed: ${lastGenerationError(day)}`} />}
+                    {pendingCard(day)}
+                    {!day.pending_sessions?.length && lastGenerationError(day) && lastGenerationError(day) !== error && <ErrorBox message={`Last attempt failed: ${lastGenerationError(day)}`} />}
                     <div className="actions" style={{ marginTop: 12 }}>
                       <button className="primary" onClick={() => generate()} disabled={!!offlineSince}>
                         Write today's session

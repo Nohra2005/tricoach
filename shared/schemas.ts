@@ -87,6 +87,9 @@ export const StoredPlan = z.object({
       rest_seconds: z.number().nullable().default(null),
     }),
   ),
+  // Set when the session goes over a load limit: the question the athlete must answer
+  // (keep or remove) before it can go to the watch.
+  over_limit: z.string().optional(),
 });
 export type StoredPlan = z.infer<typeof StoredPlan>;
 
@@ -394,7 +397,7 @@ export const DayRecord = z.object({
   plans_extra: z.array(StoredPlan).optional(),
   // Sessions that could not be written within the rules. The athlete can write them anyway
   // (load caps lifted) or skip them. sport is null on a single-sport day.
-  pending_sessions: z.array(z.object({ sport: z.string().nullable(), reasons: z.array(z.string()), can_lift: z.boolean().optional() })).optional(),
+  pending_sessions: z.array(z.object({ sport: z.string().nullable(), reasons: z.array(z.string()) })).optional(),
   watches_extra: z.array(WatchSend.nullable()).optional(),
   previous_plans: z.array(z.object({ plan: StoredPlan, replaced_at: z.string() })),
   feedback: z

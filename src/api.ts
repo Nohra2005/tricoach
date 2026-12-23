@@ -151,6 +151,8 @@ export const api = {
     call(DayOnly, "/api/checkin", { method: "POST", body: JSON.stringify({ date, checkin }) }),
   generate: (date: string, fill = false) =>
     call(z.object({ jobId: z.string() }), "/api/generate", { method: "POST", body: JSON.stringify({ date, ...(fill ? { fill: true } : {}) }) }),
+  decideSession: (date: string, session: number, keep: boolean) =>
+    call(z.object({ jobId: z.null() }), "/api/generate", { method: "POST", body: JSON.stringify({ date, decide: { session, keep } }) }),
   skipPending: (date: string) => call(z.object({ jobId: z.null() }), "/api/generate", { method: "POST", body: JSON.stringify({ date, skip: true }) }),
   job: (id: string) => call(Job, `/api/job?id=${encodeURIComponent(id)}`),
   feedback: (date: string, feedback: Feedback) =>

@@ -23,6 +23,7 @@ export default handle(async (req) => {
   const day = await getDay(date);
   const plan = which === 1 ? day?.plan : day?.plans_extra?.[which - 2];
   if (!day || !plan) throw new HttpError(409, "There is no session for this date");
+  if (plan.over_limit) throw new HttpError(409, "Decide first whether to keep this session");
   const locations = day.checkin?.locations ?? [];
   const setWatch = (w: NonNullable<typeof day.watch>) => {
     if (which === 1) day.watch = w;

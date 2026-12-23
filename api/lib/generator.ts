@@ -40,6 +40,22 @@ function parsePlan(raw: string | null): { plan: Plan | null; problem: string | n
   return { plan: null, problem: `The answer did not match the plan schema: ${issues.join("; ")}` };
 }
 
+// A target slightly outside its range (0% FTP for a recovery spin) is a slip, not a
+// reason to throw the session away. Pace is left alone: clamping it would change meaning.
+const TARGET_RANGE: Partial<Record<string, [number, number]>> = { power_pct_ftp: [30, 200], hr_zone: [1, 7], rpe: [1, 10] };
+export function clampTargets(plan: Plan): Plan {
+  return {
+    ...plan,
+    steps: plan.steps.map((s) => {
+      const t = s.target_spec;
+      const range = t ? TARGET_RANGE[t.kind] : undefined;
+      if (!t || !range || t.low === null || t.high === null) return s;
+      const fit = (x: number) => Math.min(range[1], Math.max(range[0], x));
+      return { ...s, target_spec: { ...t, low: fit(t.low), high: fit(t.high) } };
+    }),
+  };
+}
+
 export async function generatePlan(input: unknown, ctx: RuleContext, p: Provider = provider()): Promise<GenerateResult> {
   const attempts: AttemptLog[] = [];
   let answeredBy: string | null = null;
@@ -63,7 +79,7 @@ export async function generatePlan(input: unknown, ctx: RuleContext, p: Provider
       } else {
         const { plan, problem: parseProblem } = parsePlan(a.raw);
         if (plan) {
-          const tidy = tidyText(plan);
+          const tidy = clampTargets(tidyText(plan));
           const violations = checkPlan(tidy, ctx);
           if (violations.length === 0) {
             attempts.push({ ok: true, error: null, raw });

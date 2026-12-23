@@ -31,6 +31,7 @@ export function SessionPanel(props: {
   offline: boolean;
   sending: boolean;
   onSend: () => void;
+  onDecide: (keep: boolean) => void; // answer to an over-limit question
   which?: number; // 1 is the first session of the day, 2 the second, and so on
 }) {
   const { day, metrics, offline, sending, onSend } = props;
@@ -65,6 +66,21 @@ export function SessionPanel(props: {
           <span className="unit">minutes</span>
         </div>
       </header>
+
+      {plan.over_limit && (
+        <div className="callout decide" role="group" aria-label="This session needs your answer">
+          <strong>Your decision</strong>
+          <p>{plan.over_limit}</p>
+          <div className="btn-row">
+            <button type="button" className="primary" disabled={offline} onClick={() => props.onDecide(true)}>
+              Yes, keep it
+            </button>
+            <button type="button" disabled={offline} onClick={() => props.onDecide(false)}>
+              No, remove it
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="hero-body">
         <div className="session-main">
@@ -121,7 +137,7 @@ export function SessionPanel(props: {
             </div>
           )}
           <div className="actions">
-            {WATCHABLE.has(plan.sport) && (
+            {WATCHABLE.has(plan.sport) && !plan.over_limit && (
               <button type="button" className="primary" disabled={sending || offline || plan.steps.some((s) => s.target_spec === null)} onClick={onSend}>
                 {sending ? "Sending..." : watch && !watchStale(plan, watch, which === 1 ? day.generation?.finished_at : undefined) ? "Send again" : "Send to Garmin"}
               </button>
@@ -130,7 +146,7 @@ export function SessionPanel(props: {
               {easier ? "Hide easier option" : "Easier option"}
             </button>
           </div>
-          {WATCHABLE.has(plan.sport) && <WatchStatus plan={plan} watch={watch ?? null} generatedAt={which === 1 ? day.generation?.finished_at : undefined} />}
+          {WATCHABLE.has(plan.sport) && !plan.over_limit && <WatchStatus plan={plan} watch={watch ?? null} generatedAt={which === 1 ? day.generation?.finished_at : undefined} />}
         </aside>
       </div>
     </section>
